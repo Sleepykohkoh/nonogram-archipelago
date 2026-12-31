@@ -432,7 +432,7 @@
                   if (!clueArray) return 'clue-text-default';
                   const clueIndex = i - 1 - (colDepth - clueArray.length);
                   if (clueIndex >= 0 && clueIndex < clueArray.length) {
-                    const isComplete = props.greyCompletedHints && props.isColClueComplete?.(c - 1, clueIndex);
+                    const isComplete = props.greyCompletedHints && props.isColHintRevealed?.(c - 1) !== false && props.isColClueComplete?.(c - 1, clueIndex);
                     return isComplete ? 'clue-text-complete' : 'clue-text-default';
                   }
                   return 'clue-text-default';
@@ -480,7 +480,7 @@
                   if (!clueArray) return 'clue-text-default';
                   const clueIndex = i - 1 - (rowDepth - clueArray.length);
                   if (clueIndex >= 0 && clueIndex < clueArray.length) {
-                    const isComplete = props.greyCompletedHints && props.isRowClueComplete?.(r - 1, clueIndex);
+                    const isComplete = props.greyCompletedHints && props.isRowHintRevealed?.(r - 1) !== false && props.isRowClueComplete?.(r - 1, clueIndex);
                     return isComplete ? 'clue-text-complete' : 'clue-text-default';
                   }
                   return 'clue-text-default';
@@ -603,6 +603,7 @@
             >
               <span v-if="counted?.size && counted.get(idx - 1) === counted.size"
                 class="cell-count pointer-events-none tabular-nums"
+                :class="{ 'over-clue': idx <= cols }"
               >{{ counted.size }}</span>
               <span
                 v-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'x' || shouldAutoX(Math.floor((idx - 1) / cols), (idx - 1) % cols)"
@@ -657,10 +658,14 @@
   min-width: 100%;
   padding: 0 0.12em;
   border-radius: 0.15em;
-  background: var(--board-count);
+  background: color-mix(in srgb, var(--board-count) 78%, transparent);
+  text-shadow: 0 0 3px var(--board-count);
   color: var(--board-count-text);
   font-size: clamp(10px, calc(var(--cell) * 0.42), 56px);
   line-height: 1.4;
+}
+.cell-count.over-clue {
+  background: color-mix(in srgb, var(--board-count) 45%, transparent);
 }
 .diamond-mark {
   width: 43%;
@@ -698,11 +703,8 @@
 }
 .xhair-clue {
   font-weight: 800;
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 .cursor-guides .xhair-clue {
-  text-decoration: none;
   text-shadow: 0 1px 3px var(--board-empty);
 }
 .cursor-guides .xhair-strip {

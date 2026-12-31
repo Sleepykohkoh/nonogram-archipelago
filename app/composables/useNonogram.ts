@@ -1,13 +1,12 @@
 import { computed, ref, watch, type Ref } from 'vue';
 import {
   type Cell,
-  type Clue,
   type Grid,
   type Mark,
   clueNumbers,
   computeColClues,
   computeRowClues,
-  isClueComplete,
+  completedClues,
   isSolved,
   makeGrid,
   randomSolution,
@@ -30,7 +29,7 @@ export function useNonogram(forceUniqueSolution: Ref<boolean>) {
   const solution = usePersistentRef('nonogram_solution', makeGrid(5, 5, 0 as Cell));
   const player = usePersistentRef('nonogram_player', makeGrid(5, 5, 'empty'));
 
-  // Full clue objects with position data (for completion checking)
+  // Full clue objects with position data
   const rowClues = computed(() => computeRowClues(solution.value));
   const colClues = computed(() => computeColClues(solution.value));
 
@@ -40,25 +39,17 @@ export function useNonogram(forceUniqueSolution: Ref<boolean>) {
 
   const solved = computed(() => isSolved(player.value, solution.value));
 
-  // Check if a specific row clue is complete
-  function isRowClueComplete(rowIndex: number, clueIndex: number): boolean {
-    const clue = rowClues.value[rowIndex]?.[clueIndex];
-    const playerRow = player.value[rowIndex];
-    if (!clue || !playerRow) return false;
-    return isClueComplete(clue, playerRow);
+  const doneRows = computed(() => rowClueNumbers.value.map((clues, r) =>
+    completedClues(clues, player.value[r] ?? [])));
+  const doneCols = computed(() => colClueNumbers.value.map((clues, c) =>
+    completedClues(clues, player.value.map(row => row[c] ?? 'empty'))));
+
+  function isRowClueComplete(r: number, i: number) {
+    return doneRows.value[r]?.[i] ?? false;
   }
 
-  // Check if a specific column clue is complete
-  function isColClueComplete(colIndex: number, clueIndex: number): boolean {
-    const clue = colClues.value[colIndex]?.[clueIndex];
-    if (!clue) return false;
-    // Build the column from player grid
-    const playerCol: Mark[] = [];
-    for (const row of player.value) {
-      const cell = row[colIndex];
-      if (cell !== undefined) playerCol.push(cell);
-    }
-    return isClueComplete(clue, playerCol);
+  function isColClueComplete(c: number, i: number) {
+    return doneCols.value[c]?.[i] ?? false;
   }
 
   function newRandom(r = rows.value, c = cols.value) {

@@ -88,24 +88,28 @@ export function computeColClues(solution: Grid<Cell>): Clue[][] {
   return out;
 }
 
-/**
- * Check if a specific clue segment is completely filled by the player.
- * This checks that all cells in the clue's range are filled.
- */
-export function isClueComplete(clue: Clue, playerLine: Mark[]): boolean {
-  // Empty clue (0) is complete when no cells are filled
-  if (clue.length === 0) {
-    return playerLine.every((cell) => cell !== 'fill');
+// Only use the visible run lengths and the player's marks. A floating run
+// may belong to several clues, especially when the same number repeats.
+export function completedClues(clues: number[], line: Mark[]): boolean[] {
+  const runs = lineClues(line.map(mark => mark === 'fill' ? 1 : 0));
+  if (runs.length === clues.length && runs.every((run, i) => run.length === clues[i])) {
+    return clues.map(() => true);
   }
 
-  // Check that all cells in the clue's range are filled
-  for (let i = clue.start; i < clue.end; i++) {
-    if (playerLine[i] !== 'fill') {
-      return false;
+  const done = clues.map(() => false);
+  // From either edge, stop at the first undecided cell or unclosed run.
+  for (const step of [1, -1]) {
+    let cell = step === 1 ? 0 : line.length - 1;
+    for (let i = step === 1 ? 0 : clues.length - 1; i >= 0 && i < clues.length; i += step) {
+      while (line[cell] === 'x') cell += step;
+      const start = cell;
+      while (line[cell] === 'fill') cell += step;
+      if (start === cell || Math.abs(cell - start) !== clues[i]) break;
+      if (line[cell] !== undefined && line[cell] !== 'x') break;
+      done[i] = true;
     }
   }
-
-  return true;
+  return done;
 }
 
 export function isSolved(player: Grid<Mark>, solution: Grid<Cell>): boolean {

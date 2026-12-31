@@ -4,7 +4,7 @@ import { useTheme } from './useTheme';
 
 const midnight = {
   empty: '#101722', fill: '#d8eaff', grid: '#52647d', guide: '#42caff', cursor: '#ffb533',
-  cross: '#ffb79a', auto: '#a5b6cc', clue: '#f3f6ff', complete: '#73dab2', navigation: '#60d9ff',
+  cross: '#ffb79a', auto: '#a5b6cc', clue: '#f3f6ff', complete: '#808892', navigation: '#60d9ff',
   mark: '#f5b7ff', mistake: '#ff6579',
 };
 type Palette = typeof midnight & { count?: string };
@@ -13,7 +13,7 @@ export const boardPresets: Record<string, Palette> = {
   Midnight: midnight,
   Contrast: {
     empty: '#000000', fill: '#ffed48', grid: '#737373', guide: '#54baff', cursor: '#ff66e0',
-    cross: '#60ffff', auto: '#ffffff', clue: '#fff252', complete: '#63ffc2', navigation: '#70cdff',
+    cross: '#60ffff', auto: '#ffffff', clue: '#fff252', complete: '#979797', navigation: '#70cdff',
     mark: '#ffbcfc', mistake: '#ff5959',
   },
   Ocean: {
@@ -22,7 +22,7 @@ export const boardPresets: Record<string, Palette> = {
   },
   Paper: {
     empty: '#fffcf2', fill: '#192337', grid: '#9097a3', guide: '#4085ff', cursor: '#ff8000',
-    cross: '#80411b', auto: '#576273', clue: '#142138', complete: '#246a51', navigation: '#003fb0',
+    cross: '#80411b', auto: '#576273', clue: '#142138', complete: '#858585', navigation: '#003fb0',
     mark: '#8a2366', mistake: '#d62b42',
   },
 };
