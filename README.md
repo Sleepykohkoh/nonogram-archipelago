@@ -43,11 +43,13 @@ Focus the game, press a button on a standard browser gamepad and release it to a
 | B | B | Close help or resume |
 | A | A | Start another puzzle after a clear or game over |
 
-Hold a face button while moving to paint when drag painting is enabled. Rewind preserves locked correct answers, mistakes, spent lives and server checks. Navigation skips hidden clues and may skip complex lines on large grids. Switch layout detection uses the controller name reported by the browser.
+Hold a face button while moving to paint when drag painting is enabled. Start Mark on a question mark to clear only question marks along your path. Start on a blank cell to add marks. This also works with R, the middle mouse button and touch dragging. Rewind preserves locked correct answers, mistakes, spent lives and server checks. Navigation skips hidden clues and may skip complex lines on large grids. Switch layout detection uses the controller name reported by the browser.
 
 ## Hint Mode (local fork)
 
 Run `npm ci` once and `npm run dev` to start the local client. In the Archipelago tab, select **Hint Mode** and connect with your existing game's slot. Keep your normal game client connected. No Nonopelagram APWorld is required.
+
+Hint Mode defaults to **Force unique solution** and remembers its own preference separately from free play. Turning on Hint Mode preserves a board in progress. The unique generator uses verified grids for standard sizes when available. For custom sizes it can fall back to an unverified grid if its search times out.
 
 Each distinct board solved while connected earns one point per five cells, with a 25% flawless bonus rounded to the nearest point. Points and completed boards stay in this browser per seed, team and slot. Clearing game data removes them.
 

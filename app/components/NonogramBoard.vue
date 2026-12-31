@@ -157,6 +157,7 @@
 
   // Prevent double event firing on mobile (touchstart then pointerdown)
   let lastTouchTime = 0;
+  let clearingMarks = false;
   function onPointerDown(e: PointerEvent | TouchEvent, r: number, c: number) {
     // Ignore all clicks when disabled
     if (props.disabled) return;
@@ -170,12 +171,6 @@
     }
     if (e.type === 'touchstart') {
       lastTouchTime = now;
-      // Start drag painting on touchstart for mobile
-      if (props.dragPainting) {
-        isDragging.value = true;
-        dragMode.value = mobile && props.mobileCellMode ? props.mobileCellMode : 'fill';
-        dragStartCell.value = { r, c };
-      }
     } else if (e.type === 'pointerdown' && now - lastTouchTime < 500) {
       // Ignore pointerdown if a touch event just happened
       return;
@@ -199,8 +194,9 @@
       else mode = 'fill';
     }
 
-    // Only start drag painting on pointerdown for desktop
-    if (props.dragPainting && e.type === 'pointerdown' && !mobile) {
+    // Keep the first cell's mark/clear intent for the entire pointer or touch stroke.
+    if (props.dragPainting) {
+      clearingMarks = mode === 'maybe' && props.player[r]?.[c] === 'maybe';
       isDragging.value = true;
       dragMode.value = mode;
       dragStartCell.value = { r, c };
@@ -289,10 +285,10 @@
       // Paint cells whose state differs from the target so you can re-drag over
       // already-treated cells; skip cells already in the target state (avoid toggling them off).
       const currentCellState = props.player[r][c];
-      const shouldPaint = dragMode.value === 'erase' || currentCellState !== dragMode.value;
+      const shouldPaint = clearingMarks ? currentCellState === 'maybe' : currentCellState !== dragMode.value;
 
       if (shouldPaint) {
-        emit('cell', r, c, dragMode.value);
+        emit('cell', r, c, clearingMarks ? 'erase' : dragMode.value);
       }
 
       dragStartCell.value = { r, c };

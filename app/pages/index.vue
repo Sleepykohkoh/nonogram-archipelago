@@ -15,12 +15,18 @@
   import { useHintMode, rewards } from '~/composables/useHintMode';
 
   const { t } = useI18n();
+  const hintMode = ref(false);
+  const normalUnique = usePersistentRef('nonogram_unique_solution', false);
+  const hintUnique = usePersistentRef('hint_unique_solution', true);
+  const forceUniqueSolution = computed({
+    get: () => hintMode.value ? hintUnique.value : normalUnique.value,
+    set: (value: boolean) => { (hintMode.value ? hintUnique : normalUnique).value = value; },
+  });
 
   const {
     rows,
     cols,
     fillRate,
-    forceUniqueSolution,
     solution,
     player,
     rowClueNumbers,
@@ -32,7 +38,7 @@
     clearPlayer,
     autoSolve,
     cycleCell,
-  } = useNonogram();
+  } = useNonogram(forceUniqueSolution);
 
   const {
     host,
@@ -76,7 +82,6 @@
   } = useVersionCheck();
   startVersionWatch();
 
-  const hintMode = ref(false);
   const hints = reactive(useHintMode());
   const connection = computed(() => hintMode.value ? hints.status : status.value);
   const hintConnected = computed(() => hints.status === 'connected');
@@ -99,7 +104,7 @@
   watch(
     () => slotData.value?.unique_solution,
     (v) => {
-      if (typeof v !== 'undefined') forceUniqueSolution.value = !!v;
+      if (typeof v !== 'undefined') normalUnique.value = !!v;
     },
     { immediate: true },
   );
@@ -1088,6 +1093,7 @@
   function boardEnabled() {
     return isClientReady.value && !mobileMenuOpen.value && (!isMobile.value || activeMobileTab.value === 'puzzle');
   }
+  let clearingMarks = false;
   function handleInput({ dr, dc, pressed, held, switchLayout }: PuzzleInput) {
     cursorActive.value = true;
     const a = switchLayout ? 1 : 0;
@@ -1125,8 +1131,14 @@
     const actions = [[a, 'fill'], [b, 'x'], [3, 'maybe'], [2, 'erase']] as const;
     for (const [key, mode] of actions) {
       const paint = (dr || dc) && effectiveDragPainting.value && held(key);
-      if (!pressed(key) && (!paint || player.value[cursorR.value]?.[cursorC.value] === mode)) continue;
-      handleCellChange(cursorR.value, cursorC.value, mode);
+      if (!pressed(key) && !paint) continue;
+      const current = player.value[cursorR.value]?.[cursorC.value];
+      if (mode === 'maybe' && pressed(key)) clearingMarks = current === 'maybe';
+      if (mode === 'maybe' && clearingMarks) {
+        if (current === 'maybe') handleCellChange(cursorR.value, cursorC.value, 'erase');
+      } else if (pressed(key) || current !== mode) {
+        handleCellChange(cursorR.value, cursorC.value, mode);
+      }
       break;
     }
   }
@@ -1190,7 +1202,14 @@
   // Debug tab: visible when the host enabled debug_mode, or while offline (so the slot_data
   // simulator stays reachable before/without a connection).
   const debugTabVisible = computed(() => !hintMode.value && (items.debugMode.value || status.value !== 'connected'));
-  watch(hintMode, () => { showDebugGrid.value = false; });
+  watch(hintMode, enabled => {
+    showDebugGrid.value = false;
+    // Replace only an untouched free-play board. Never discard a puzzle in progress.
+    if (enabled && hintUnique.value && !normalUnique.value && player.value.every(row => row.every(cell => cell === 'empty'))) {
+      newRandom(rows.value, cols.value);
+      recomputeCompletedLines();
+    }
+  });
   watch(solution, () => {
     hints.earned = 0;
     if (hintMode.value) items.resetMistakesForNewPuzzle();

@@ -1,4 +1,4 @@
-import { computed, ref, onMounted, watch } from 'vue';
+import { computed, ref, onMounted, watch, type Ref } from 'vue';
 import {
   type Cell,
   type Clue,
@@ -16,13 +16,10 @@ import {
 import { usePersistentRef } from './usePersistence';
 import { useGridBank } from './useGridBank';
 
-export function useNonogram() {
+export function useNonogram(forceUniqueSolution: Ref<boolean>) {
   const rows = usePersistentRef('nonogram_rows', 5);
   const cols = usePersistentRef('nonogram_cols', 5);
   const fillRate = ref(0.45);
-  // When on, generation only accepts grids with a single, no-guess-solvable answer. Persisted so it
-  // holds in free play; in AP mode the YAML default is applied on connect but the toggle stays free.
-  const forceUniqueSolution = usePersistentRef('nonogram_unique_solution', false);
 
   // Unique mode draws from a pre-verified bank of single-solution grids. Preload it as soon as the
   // mode is active so picks stay synchronous inside newRandom.
@@ -123,7 +120,6 @@ export function useNonogram() {
     rows,
     cols,
     fillRate,
-    forceUniqueSolution,
     solution,
     player,
     rowClues,
