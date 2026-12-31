@@ -2,6 +2,10 @@
 
 A web-based Nonogram (Picross) puzzle game with [Archipelago](https://archipelago.gg/) multiworld randomizer integration.
 
+## Refresh and reconnect
+
+The browser saves the current board, fills, crosses, question marks, lives and coins as you play. Use one game tab per browser profile. Reloading an active tab attempts to reconnect to the same room and slot in the same mode. For protected rooms, opt in before connecting to keep the password in session storage for that tab. Otherwise re-enter the password on refresh. Disconnect clears the automatic login. Direct Steam Controller access has a separate disconnect button in Controls.
+
 ## Board colors
 
 Open Settings → Board colors for a live preview. Choose Midnight, Contrast, Ocean or Paper. Follow app theme maps Dark to Midnight and Max Contrast to Contrast. Customize individual colors per preset and use the strength slider to adjust the row and column guides separately. The browser remembers your choices.
@@ -26,7 +30,7 @@ Counting starts at 1, includes skipped cells on fast mouse moves, and counts eac
 
 ## Controller support
 
-For a Steam Controller with Valve's 2026 receiver, open the local site in Chrome or Edge. Open **F1 Controls** (or **Controls** on a small screen) and select **Connect Steam Controller**. Choose the Valve receiver in the browser picker. Wait for **Direct input active**, then press Esc to play. Direct mode reads controller input only. It leaves Steam Input settings alone and takes priority over browser gamepads while reports are arriving. Reconnect after reloading the page.
+For a Steam Controller with Valve's 2026 receiver, open the local site in Chrome or Edge. Open **F1 Controls** (or **Controls** on a small screen) and select **Connect Steam Controller**. Choose the Valve receiver in the browser picker. Wait for **Direct input active**, then press Esc to play. Direct mode reads controller input only. It leaves Steam Input settings alone and takes priority over browser gamepads while reports are arriving. A refresh in the same tab reopens a previously selected device when the browser still grants access. If the permission has expired, select the receiver again.
 
 Focus the game, press a button on a standard browser gamepad and release it to activate the controls. Use the web form to connect to Archipelago. Puzzle controls pause when typing or when the window loses focus.
 

@@ -553,8 +553,8 @@ export function useArchipelago() {
       const errorMsg = e?.message ?? String(e);
       lastMessage.value = errorMsg;
       addLogMessage(`Connection error: ${errorMsg}`, 'error');
-      // Disable Archipelago mode on connection failure
-      items.disableArchipelagoMode();
+      // A failed connection must not reset the puzzle's lives or wallet.
+      items.archipelagoMode.value = false;
     }
   }
 
@@ -713,6 +713,7 @@ export function useArchipelago() {
     disconnect,
     saveGridState,
     loadGridState,
+    slotIdentity: () => JSON.stringify([client.room.seedName, client.players.self.team, client.players.self.slot]),
     checkLocation,
     checkLocations,
     scoutChecks,

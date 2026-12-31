@@ -15,7 +15,10 @@
   import { useHintMode, rewards } from '~/composables/useHintMode';
 
   const { t } = useI18n();
-  const hintMode = ref(false);
+  const resumeKey = 'nonogram_ap_resume';
+  const hintMode = ref(sessionStorage.getItem('nonogram_hint_mode') === 'true');
+  const rememberPassword = ref(false);
+  let restoringSlot = '';
   const normalUnique = usePersistentRef('nonogram_unique_solution', false);
   const hintUnique = usePersistentRef('hint_unique_solution', true);
   const forceUniqueSolution = computed({
@@ -24,6 +27,7 @@
   });
 
   const {
+    restored,
     rows,
     cols,
     fillRate,
@@ -66,6 +70,7 @@
     items,
     loadGridState,
     saveGridState,
+    slotIdentity,
     say,
   } = useArchipelago();
 
@@ -88,15 +93,55 @@
   onBeforeUnmount(hints.disconnect);
 
   async function handleConnect() {
+    const target = {
+      host: host.value, port: port.value, secure: useSecureConnection.value, slot: slot.value,
+      hint: hintMode.value, password: rememberPassword.value ? password.value : '',
+    };
+    sessionStorage.removeItem(resumeKey);
     if (hintMode.value) {
-      const url = (useSecureConnection.value ? 'wss://' : 'ws://') + host.value + ':' + port.value;
-      await hints.connect(url, slot.value, password.value);
+      const url = (target.secure ? 'wss://' : 'ws://') + target.host + ':' + target.port;
+      await hints.connect(url, target.slot, password.value);
       if (hintConnected.value && items.archipelagoMode.value) items.disableArchipelagoMode();
-      return;
+    } else {
+      await checkVersion();
+      await connect();
+      if (status.value !== 'connected') restoringSlot = '';
     }
-    await checkVersion();
-    await connect();
+    if (connection.value === 'connected' && (!password.value || rememberPassword.value)) {
+      sessionStorage.setItem(resumeKey, JSON.stringify({
+        ...target, identity: target.hint ? '' : slotIdentity(),
+      }));
+    }
   }
+
+  watch([host, port, slot, useSecureConnection], () => {
+    password.value = '';
+    rememberPassword.value = false;
+  }, { flush: 'sync' });
+
+  function disconnectSession() {
+    sessionStorage.removeItem(resumeKey);
+    restoringSlot = '';
+    if (hintMode.value) hints.disconnect();
+    else disconnect();
+    password.value = '';
+    rememberPassword.value = false;
+  }
+
+  onMounted(() => {
+    const saved = sessionStorage.getItem(resumeKey);
+    if (!saved) return;
+    const target = JSON.parse(saved);
+    if (target.hint !== hintMode.value) return;
+    host.value = target.host;
+    port.value = target.port;
+    useSecureConnection.value = target.secure;
+    slot.value = target.slot;
+    password.value = target.password;
+    rememberPassword.value = !!target.password;
+    restoringSlot = restored ? target.identity : '';
+    void handleConnect();
+  });
 
   // Apply the seed's "force unique solution" default (host YAML choice) on connect. The in-app
   // toggle stays user-editable afterward; uniqueness only affects local puzzle generation, never
@@ -194,8 +239,8 @@
 
     // Wait for next tick after mount to ensure hydration is complete
     nextTick(() => {
-      // Generate a fresh puzzle to ensure clean state
-      newRandom(rows.value, cols.value);
+      // Rebuild line locks without granting coins or checks for the saved moves.
+      if (restored) recomputeCompletedLines();
       // Baseline the checks already unlocked for the first puzzle of the session
       snapshotChecksBaseline();
       measureControls();
@@ -271,7 +316,7 @@
     cursorR.value = Math.min(cursorR.value, Math.max(0, rows.value - 1));
     cursorC.value = Math.min(cursorC.value, Math.max(0, cols.value - 1));
   });
-  const coinsPerLine = ref(0); // Coins earned per completed row/column
+  const coinsPerLine = usePersistentRef('coins_per_line', 0); // Coins earned per completed row/column
 
   // Computed values that combine user preferences with unlock state
   const effectiveShowMistakes = computed(() => showMistakes.value); // Always available, just a preference
@@ -1024,7 +1069,9 @@
 
     if (confirmed) {
       // Clear persistence
-      hints.disconnect();
+      disconnectSession();
+      steam.disconnect();
+      sessionStorage.removeItem('nonogram_hint_mode');
       clearAllPersistence();
 
       // Reset all game state
@@ -1203,6 +1250,7 @@
   // simulator stays reachable before/without a connection).
   const debugTabVisible = computed(() => !hintMode.value && (items.debugMode.value || status.value !== 'connected'));
   watch(hintMode, enabled => {
+    sessionStorage.setItem('nonogram_hint_mode', String(enabled));
     showDebugGrid.value = false;
     // Replace only an untouched free-play board. Never discard a puzzle in progress.
     if (enabled && hintUnique.value && !normalUnique.value && player.value.every(row => row.every(cell => cell === 'empty'))) {
@@ -1274,7 +1322,7 @@
   });
 
   /** Keep rows & cols equal */
-  const lockSize = ref(true);
+  const lockSize = ref(rows.value === cols.value);
 
   // Computed values for the inputs to ensure proper reactivity
   const rowsInput = computed({
@@ -1496,11 +1544,18 @@
     void refreshShopScout();
     // Restore the last-played grid for this slot from the server (cross-device); falls back to a
     // fresh puzzle when there is no saved grid or its size no longer matches currentDifficulty.
-    if (items.archipelagoMode.value) {
+    if (items.archipelagoMode.value && restoringSlot === slotIdentity() &&
+        rows.value === items.currentDifficulty.value && cols.value === rows.value) {
+      // The last edit may still have been inside the server's 800ms debounce.
+      recomputeCompletedLines();
+      snapshotChecksBaseline();
+      saveGridState(buildGridBlob());
+    } else if (items.archipelagoMode.value) {
       void setupGridOnConnect();
     } else {
       snapshotChecksBaseline();
     }
+    restoringSlot = '';
   });
 
   // Debug functions
@@ -2347,6 +2402,10 @@
               <!-- Starting Resources -->
               <section class="space-y-3">
                 <h3 class="section-heading">{{ $t('settings.resources') }}</h3>
+                <p v-if="hintMode" class="text-xs leading-relaxed text-neutral-300">
+                  Hint Mode shows all puzzle clues. Coins are for the shop. Only puzzle points buy Archipelago hints.
+                  Starting Hints Revealed and Coins per Bundle apply to the standalone Archipelago game.
+                </p>
                 <div class="bg-neutral-800/30 rounded-sm p-4 space-y-4" :class="{ 'opacity-60': items.archipelagoMode.value }">
                   <!-- Lock notice for Archipelago mode -->
                   <div v-if="items.archipelagoMode.value" class="text-xs text-amber-300/70 mb-2">
@@ -2370,7 +2429,7 @@
                         type="number"
                         min="1"
                         max="10"
-                        class="input-field w-20 text-center text-sm"
+                        class="input-field max-w-20 shrink-0 ml-2 text-center text-sm"
                         v-model.number="items.baseLives.value"
                         :disabled="items.archipelagoMode.value"
                       />
@@ -2383,7 +2442,7 @@
                       type="number"
                       min="0"
                       max="100"
-                      class="input-field w-20 text-center text-sm"
+                      class="input-field max-w-20 shrink-0 ml-2 text-center text-sm"
                       v-model.number="items.startingCoins.value"
                       :disabled="items.archipelagoMode.value"
                     />
@@ -2395,7 +2454,7 @@
                       type="number"
                       min="0"
                       max="20"
-                      class="input-field w-20 text-center text-sm"
+                      class="input-field max-w-20 shrink-0 ml-2 text-center text-sm"
                       v-model.number="items.startingHintReveals.value"
                       :disabled="items.archipelagoMode.value"
                     />
@@ -2407,7 +2466,7 @@
                       type="number"
                       min="0"
                       max="10"
-                      class="input-field w-20 text-center text-sm"
+                      class="input-field max-w-20 shrink-0 ml-2 text-center text-sm"
                       v-model.number="coinsPerLine"
                       :disabled="items.archipelagoMode.value"
                     />
@@ -2419,7 +2478,7 @@
                       type="number"
                       min="1"
                       max="50"
-                      class="input-field w-20 text-center text-sm"
+                      class="input-field max-w-20 shrink-0 ml-2 text-center text-sm"
                       v-model.number="items.coinsPerBundle.value"
                       :disabled="items.archipelagoMode.value"
                     />
@@ -2443,7 +2502,7 @@
                       type="number"
                       min="1"
                       max="50"
-                      class="input-field w-20 text-center text-sm"
+                      class="input-field max-w-20 shrink-0 ml-2 text-center text-sm"
                       v-model.number="items.RANDOM_CELL_SOLVE_COST.value"
                       :disabled="items.archipelagoMode.value"
                     />
@@ -2455,7 +2514,7 @@
                       type="number"
                       min="1"
                       max="50"
-                      class="input-field w-20 text-center text-sm"
+                      class="input-field max-w-20 shrink-0 ml-2 text-center text-sm"
                       v-model.number="items.TEMP_HINT_COST.value"
                       :disabled="items.archipelagoMode.value"
                     />
@@ -2626,7 +2685,7 @@
                     <span>{{ reward.name }}</span><span>{{ reward.cost }} pts</span>
                   </button>
                 </div>
-                <div v-else class="space-y-3">
+                <fieldset v-else :disabled="connection === 'connecting' || connection === 'connected'" class="space-y-3 min-w-0">
                   <div class="space-y-1">
                     <label class="text-xs font-medium text-neutral-300">{{ $t('ap.host') }}</label>
                     <input v-model="host" class="input-field" :placeholder="$t('ap.phHost')" />
@@ -2642,19 +2701,23 @@
                   <div class="space-y-1">
                     <label class="text-xs font-medium text-neutral-300">{{ $t('ap.password') }}</label>
                     <input v-model="password" type="password" class="input-field" :placeholder="$t('ap.phPassword')" />
+                    <label v-if="password" class="flex gap-2 items-center text-xs text-neutral-300">
+                      <input type="checkbox" v-model="rememberPassword" class="checkbox-field" />
+                      Keep password in this tab for reconnect on refresh
+                    </label>
                   </div>
                   <div class="flex items-center gap-3 pt-2">
                     <input type="checkbox" v-model="useSecureConnection" class="checkbox-field" id="secure-connection" />
                     <label for="secure-connection" class="text-xs text-neutral-300 cursor-pointer">{{ $t('ap.useSecure') }}<span class="text-neutral-500 text-2xs ml-1">(uncheck for local servers)</span>
                     </label>
                   </div>
-                </div>
+                </fieldset>
 
                 <div class="flex gap-3 pt-2">
                   <button v-if="!hintConnected" class="btn-primary flex-1" @click="handleConnect()" :disabled="connection === 'connected' || connection === 'connecting'">
                     {{ connection === 'connecting' ? $t('ap.connecting') : $t('ap.connect') }}
                   </button>
-                  <button class="btn-secondary" @click="hintMode ? hints.disconnect() : disconnect()" :disabled="connection !== 'connected'">{{ $t('ap.disconnect') }}</button>
+                  <button class="btn-secondary" @click="disconnectSession()" :disabled="connection !== 'connected'">{{ $t('ap.disconnect') }}</button>
                 </div>
 
                 <p v-if="hintMode" role="status" class="text-sm text-accent-200">{{ hints.message }}</p>

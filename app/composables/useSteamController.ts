@@ -1,14 +1,16 @@
-import { onBeforeUnmount, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref } from 'vue';
 
 // Read only Valve's vendor-defined controller reports, never its mouse or keyboard collections.
 // Packet layout: SDL src/joystick/hidapi/steam/controller_structs.h (TritonMTUNoQuat).
 type Device = EventTarget & {
+  vendorId: number;
+  productId: number;
   opened: boolean;
   open(): Promise<void>;
   close(): Promise<void>;
 };
 type Filter = { vendorId: number; productId: number; usagePage: number };
-type HID = { requestDevice(options: { filters: Filter[] }): Promise<Device[]> };
+type HID = { getDevices(): Promise<Device[]>; requestDevice(options: { filters: Filter[] }): Promise<Device[]> };
 
 const filters = [0x1304, 0x1305, 0x1302, 0x1303].map(productId => ({
   vendorId: 0x28de, productId, usagePage: 0xff00,
@@ -42,7 +44,9 @@ export function useSteamController() {
     lastReport = performance.now();
   }
 
-  function disconnect() {
+  const resumeKey = 'nonogram_steam_product';
+
+  function closeDevices() {
     for (const device of devices.splice(0)) {
       device.removeEventListener('inputreport', read);
       if (device.opened) void device.close().catch(() => {});
@@ -52,14 +56,22 @@ export function useSteamController() {
     status.value = '';
   }
 
-  async function connect() {
+  function disconnect() {
+    sessionStorage.removeItem(resumeKey);
+    closeDevices();
+  }
+
+  async function connect(productId?: number) {
     if (!hid) {
       status.value = 'Direct input requires WebHID. Open this local URL in Chrome or Edge.';
       return;
     }
     busy.value = true;
     try {
-      const selected = await hid.requestDevice({ filters });
+      // A reload may reopen granted devices, but never launch a permission prompt.
+      const selected = productId
+        ? (await hid.getDevices()).filter(d => d.vendorId === 0x28de && d.productId === productId)
+        : await hid.requestDevice({ filters });
       for (const device of selected) {
         try {
           if (!device.opened) await device.open();
@@ -68,7 +80,9 @@ export function useSteamController() {
         } catch { /* Some receivers expose multiple interfaces. Try the others. */ }
       }
       listening.value = devices.length > 0;
-      status.value = listening.value ? '' : selected.length ? 'Could not open the receiver.' : 'No device selected.';
+      if (devices.length) sessionStorage.setItem(resumeKey, String(devices[0]!.productId));
+      status.value = listening.value ? '' : selected.length ? 'Could not open the receiver.' :
+        productId ? 'Receiver unavailable. Reconnect it and choose Connect Steam Controller.' : 'No device selected.';
     } catch {
       status.value = 'Device access blocked. Try the local URL in Chrome or Edge.';
     } finally {
@@ -76,6 +90,10 @@ export function useSteamController() {
     }
   }
 
-  onBeforeUnmount(disconnect);
+  onMounted(() => {
+    const id = Number(sessionStorage.getItem(resumeKey));
+    if (filters.some(filter => filter.productId === id)) void connect(id);
+  });
+  onBeforeUnmount(closeDevices);
   return { connect, disconnect, status, listening, busy, current: () => performance.now() - lastReport < 500 ? pad : null };
 }
