@@ -2,7 +2,15 @@
 
 A web-based Nonogram (Picross) puzzle game with [Archipelago](https://archipelago.gg/) multiworld randomizer integration.
 
-## Play online
+## Hint Mode (local fork)
+
+Run `npm ci` once and `npm run dev` to start the local client. In the Archipelago tab, select **Hint Mode** and connect with your existing game's slot. Keep your normal game client connected. No Nonopelagram APWorld is required.
+
+Each distinct board solved while connected earns one point per five cells, with a 25% flawless bonus rounded to the nearest point. Points and completed boards stay in this browser per seed, team and slot. Clearing game data removes them.
+
+Spend 25 points for a random hint, 50 for useful or progression, or 100 for progression. Filtered rewards scout item flags before choosing a location. Only the selected hint is published. It reveals an unchecked location in your world and may benefit another player. Ask your group before using extra hints.
+
+## Play online (upstream, without Hint Mode)
 
 **[Play Nonopelagram in your browser](https://stefanducharme.github.io/nonogram-archipelago/)** -- no install needed.
 

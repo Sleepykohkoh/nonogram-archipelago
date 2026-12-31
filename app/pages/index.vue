@@ -10,6 +10,8 @@
   import { AP_ITEMS } from '~/composables/useArchipelagoItems';
   import { clearAllPersistence } from '~/composables/usePersistence';
 
+  import { useHintMode, rewards } from '~/composables/useHintMode';
+
   const { t } = useI18n();
 
   const {
@@ -72,7 +74,19 @@
   } = useVersionCheck();
   startVersionWatch();
 
+  const hintMode = ref(false);
+  const hints = reactive(useHintMode());
+  const connection = computed(() => hintMode.value ? hints.status : status.value);
+  const hintConnected = computed(() => hints.status === 'connected');
+  onBeforeUnmount(hints.disconnect);
+
   async function handleConnect() {
+    if (hintMode.value) {
+      const url = (useSecureConnection.value ? 'wss://' : 'ws://') + host.value + ':' + port.value;
+      await hints.connect(url, slot.value, password.value);
+      if (hintConnected.value && items.archipelagoMode.value) items.disableArchipelagoMode();
+      return;
+    }
     await checkVersion();
     await connect();
   }
@@ -944,6 +958,10 @@
   // Track puzzle completion - only fire once when solved transitions from false to true
   watch(solved, async (isSolved, wasSolved) => {
     if (isSolved && !wasSolved) {
+      if (hintMode.value) {
+        hints.award(solution.value, items.mistakesThisPuzzle.value);
+        return;
+      }
       // Mark puzzle completed and get any new location checks
       const difficulty = getCurrentDifficulty();
       const newLocationChecks = items.markPuzzleCompleted(difficulty);
@@ -997,6 +1015,7 @@
 
     if (confirmed) {
       // Clear persistence
+      hints.disconnect();
       clearAllPersistence();
 
       // Reset all game state
@@ -1043,7 +1062,12 @@
   const activeLogTab = ref<'log' | 'debug'>('log');
   // Debug tab: visible when the host enabled debug_mode, or while offline (so the slot_data
   // simulator stays reachable before/without a connection).
-  const debugTabVisible = computed(() => items.debugMode.value || status.value !== 'connected');
+  const debugTabVisible = computed(() => !hintMode.value && (items.debugMode.value || status.value !== 'connected'));
+  watch(hintMode, () => { showDebugGrid.value = false; });
+  watch(solution, () => {
+    hints.earned = 0;
+    if (hintMode.value) items.resetMistakesForNewPuzzle();
+  });
   watch(debugTabVisible, (visible) => {
     if (!visible && activeLogTab.value === 'debug') activeLogTab.value = 'log';
   });
@@ -1143,7 +1167,7 @@
 
   /** Bottom status indicator */
   const statusMeta = computed(() => {
-    switch (status.value) {
+    switch (connection.value) {
       case 'connected':
         return { label: t('status.connected'), dot: 'bg-lime-400', text: 'text-lime-300' };
       case 'connecting':
@@ -1163,7 +1187,7 @@
    * connected stays quiet, while a lost connection is red and pulsing so it is caught right away.
    */
   const mobileStatusMeta = computed(() => {
-    switch (status.value) {
+    switch (connection.value) {
       case 'connected':
         return {
           label: t('status.connected'),
@@ -1459,7 +1483,7 @@
         connect controls already say it. Tapping jumps straight to that tab to reconnect.
       -->
       <button
-        v-if="items.archipelagoMode.value && activeMobileTab !== 'archipelago'"
+        v-if="(hintMode || items.archipelagoMode.value) && activeMobileTab !== 'archipelago'"
         type="button"
         class="ml-auto flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors"
         :class="mobileStatusMeta.pill"
@@ -1467,7 +1491,7 @@
         @click="selectMobileTab('archipelago')"
       >
         <span class="h-2 w-2 shrink-0 rounded-full" :class="mobileStatusMeta.dot"></span>
-        <span>{{ mobileStatusMeta.label }}</span>
+        <span>{{ hintConnected ? hints.wallet.points + ' pts' : mobileStatusMeta.label }}</span>
       </button>
     </div>
 
@@ -1546,7 +1570,7 @@
                       ? 'bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30'
                       : 'bg-neutral-700/30 text-neutral-500 cursor-not-allowed'
                   "
-                  :disabled="items.randomCellSolves.value <= 0"
+                  :disabled="hintMode || items.randomCellSolves.value <= 0"
                   @click="useRandomCellSolve()"
                   :title="$t('controls.solveRandomTitle')"
                   :aria-label="$t('aria.useRandomSolve')"
@@ -1567,6 +1591,9 @@
                 <span class="text-xl sm:text-2xl">🎉</span>
                 <div>
                   <div class="font-semibold text-sm sm:text-base">{{ $t('modal.solvedTitle') }}</div>
+                  <p v-if="hintConnected" class="text-sm text-amber-300">
+                    {{ hints.earned ? '+' + hints.earned + ' hint points' : 'No new points for this board' }} · {{ hints.wallet.points }} total
+                  </p>
                   <div v-if="items.archipelagoMode.value && items.flawlessChecks.value" class="mt-1 flex items-center gap-1.5 text-xs sm:text-sm text-amber-300">
                     <span>&#11088;</span>
                     <span>{{ $t('flawless.streak', { streak: items.flawlessStreak.value }) }} <span class="text-accent-300/70">{{ $t('flawless.totalInline', { total: items.flawlessTotal.value }) }}</span></span>
@@ -1786,7 +1813,7 @@
               </div>
               <div class="flex flex-col gap-1">
                 <span class="text-xs text-neutral-400">{{ $t('controls.powerup') }}</span>
-                <button type="button" class="flex items-center justify-center gap-1.5 px-3 py-2 rounded text-base transition-colors" :class="items.randomCellSolves.value > 0 ? 'bg-cyan-500/20 text-cyan-300 active:bg-cyan-500/30' : 'bg-neutral-700/30 text-neutral-500'" :disabled="items.randomCellSolves.value <= 0" @click="useRandomCellSolve()" :aria-label="$t('aria.useRandomSolve')">
+                <button type="button" class="flex items-center justify-center gap-1.5 px-3 py-2 rounded text-base transition-colors" :class="items.randomCellSolves.value > 0 ? 'bg-cyan-500/20 text-cyan-300 active:bg-cyan-500/30' : 'bg-neutral-700/30 text-neutral-500'" :disabled="hintMode || items.randomCellSolves.value <= 0" @click="useRandomCellSolve()" :aria-label="$t('aria.useRandomSolve')">
                   <span>&#128302;</span>
                   <span class="text-sm font-bold">{{ items.randomCellSolves.value }}</span>
                 </button>
@@ -1847,7 +1874,7 @@
                       ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
                       : 'bg-neutral-700/30 text-neutral-500 cursor-not-allowed'
                   "
-                  :disabled="items.coins.value < items.RANDOM_CELL_SOLVE_COST.value"
+                  :disabled="hintMode || items.coins.value < items.RANDOM_CELL_SOLVE_COST.value"
                   @click="buyAndUseRandomCellSolve()"
                 >
                   <span>🎯 {{ $t('shop.buyRandomCell') }}</span>
@@ -2096,7 +2123,7 @@
                         ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
                         : 'bg-neutral-600/30 text-neutral-300 hover:bg-neutral-600/50'
                     "
-                    :disabled="status === 'connected'"
+                    :disabled="hintMode || status === 'connected'"
                     :title="status === 'connected' ? $t('settings.apModeLockedTitle') : ''"
                     @click="items.archipelagoMode.value ? items.disableArchipelagoMode() : items.enableArchipelagoMode()"
                   >
@@ -2364,14 +2391,30 @@
               <div class="flex items-center gap-3">
                 <div>
                   <h2 class="font-semibold text-neutral-100">{{ $t('ap.connectionTitle') }}</h2>
-                  <p class="text-xs text-neutral-400">{{ $t('ap.connectSubtitle') }}</p>
+                  <p class="text-xs text-neutral-400">{{ hintMode ? 'Join your existing game slot to earn location hints.' : $t('ap.connectSubtitle') }}</p>
                 </div>
               </div>
 
               <div class="bg-neutral-800/30 rounded-sm p-4 space-y-4">
-                <p class="text-xs text-neutral-400">{{ $t('ap.enterDetails') }}</p>
+                <label class="flex items-center gap-2 text-sm font-semibold text-neutral-100">
+                  <input v-model="hintMode" type="checkbox" class="checkbox-field" :disabled="connection === 'connected' || connection === 'connecting'" />
+                  Hint Mode
+                </label>
+                <p v-if="hintMode" class="text-xs text-neutral-300">
+                  Earn 1 point per 5 cells, plus 25% for a flawless clear. Each board pays once per slot in this browser.
+                  Hints reveal an unchecked location in your world to the relevant players without spending AP points.
+                </p>
+                <p v-else class="text-xs text-neutral-400">{{ $t('ap.enterDetails') }}</p>
 
-                <div class="space-y-3">
+                <div v-if="hintConnected" class="space-y-2">
+                  <p class="text-xs text-neutral-300">{{ hints.playerName }}</p>
+                  <div class="text-lg font-semibold text-amber-300">{{ hints.wallet.points }} hint points</div>
+                  <button v-for="reward in rewards" :key="reward.name" class="btn-secondary w-full flex justify-between text-sm disabled:opacity-50"
+                    :disabled="hints.busy || hints.wallet.points < reward.cost" @click="hints.redeem(reward)">
+                    <span>{{ reward.name }}</span><span>{{ reward.cost }} pts</span>
+                  </button>
+                </div>
+                <div v-else class="space-y-3">
                   <div class="space-y-1">
                     <label class="text-xs font-medium text-neutral-300">{{ $t('ap.host') }}</label>
                     <input v-model="host" class="input-field" :placeholder="$t('ap.phHost')" />
@@ -2396,13 +2439,14 @@
                 </div>
 
                 <div class="flex gap-3 pt-2">
-                  <button class="btn-primary flex-1" @click="handleConnect()" :disabled="status === 'connected' || status === 'connecting'">
-                    {{ status === 'connecting' ? $t('ap.connecting') : $t('ap.connect') }}
+                  <button v-if="!hintConnected" class="btn-primary flex-1" @click="handleConnect()" :disabled="connection === 'connected' || connection === 'connecting'">
+                    {{ connection === 'connecting' ? $t('ap.connecting') : $t('ap.connect') }}
                   </button>
-                  <button class="btn-secondary" @click="disconnect()" :disabled="status !== 'connected'">{{ $t('ap.disconnect') }}</button>
+                  <button class="btn-secondary" @click="hintMode ? hints.disconnect() : disconnect()" :disabled="connection !== 'connected'">{{ $t('ap.disconnect') }}</button>
                 </div>
 
-                <div v-if="lastMessage" class="mt-4 p-3 bg-neutral-900/50 rounded-lg border border-neutral-600">
+                <p v-if="hintMode" role="status" class="text-sm text-accent-200">{{ hints.message }}</p>
+                <div v-else-if="lastMessage" class="mt-4 p-3 bg-neutral-900/50 rounded-lg border border-neutral-600">
                   <div class="text-xs text-neutral-300">
                     {{ lastMessage }}
                   </div>
@@ -2721,8 +2765,8 @@
           <div class="flex items-center gap-4 w-1/2">
             <div class="status-indicator shrink-0">
               <span class="status-dot" :class="statusMeta.dot"></span>
-              <span class="text-neutral-400 font-medium">{{ $t('tabs.archipelago') }}</span>
-              <span :class="statusMeta.text" class="font-semibold">{{ statusMeta.label }}</span>
+              <span class="text-neutral-400 font-medium">{{ hintMode ? 'Hint Mode' : $t('tabs.archipelago') }}</span>
+              <span :class="statusMeta.text" class="font-semibold">{{ hintConnected ? hints.wallet.points + ' pts' : statusMeta.label }}</span>
             </div>
             <div class="text-xs text-white/70 hidden lg:block">
               Left click: fill &nbsp;&nbsp;•&nbsp;&nbsp; Right click: X &nbsp;&nbsp;•&nbsp;&nbsp; Shift+click or click again: erase
