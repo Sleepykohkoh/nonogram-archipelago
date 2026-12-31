@@ -143,13 +143,14 @@ function lineBlockLengths(line: Cell[]): number[] {
 // Enumerate every placement of `blocks` in a length-n line consistent with `known`
 // (-1 unknown / 0 empty / 1 filled), accumulating the OR/AND of the "filled" bit per cell.
 // `capped` means the arrangement count blew past the safety cap, so the masks must be ignored.
-function enumerateLine(blocks: number[], n: number, known: Int8Array) {
+function enumerateLine(blocks: number[], n: number, known: Int8Array, budget = Infinity) {
   const orMask = new Int8Array(n);
   const andMask = new Int8Array(n).fill(1);
   const cur = new Int8Array(n);
   let count = 0;
   let capped = false;
   const rec = (bi: number, pos: number): void => {
+    if (--budget < 0) capped = true;
     if (capped) return;
     if (bi === blocks.length) {
       for (let i = pos; i < n; i++) if (known[i] === 1) return; // tail must stay empty
@@ -175,6 +176,14 @@ function enumerateLine(blocks: number[], n: number, known: Int8Array) {
   };
   rec(0, 0);
   return { orMask, andMask, count, capped };
+}
+
+// Number navigation uses visible marks only. Skip very expensive lines on large boards.
+export function hasForcedMove(clues: number[], marks: Mark[]) {
+  const known = Int8Array.from(marks, m => m === 'fill' ? 1 : m === 'x' ? 0 : -1);
+  if (!known.includes(-1)) return false;
+  const { count, capped, orMask, andMask } = enumerateLine(clues.filter(Boolean), marks.length, known, 10000);
+  return count > 0 && !capped && known.some((v, i) => v === -1 && orMask[i] === andMask[i]);
 }
 
 // True iff the puzzle defined by these clues is solvable by pure line-solving (=> single solution,

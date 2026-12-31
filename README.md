@@ -2,6 +2,25 @@
 
 A web-based Nonogram (Picross) puzzle game with [Archipelago](https://archipelago.gg/) multiworld randomizer integration.
 
+## Controller support
+
+Focus the game, press a button on a standard browser gamepad and release it to activate the controls. Use the web form to connect to Archipelago. Puzzle controls pause when typing or when the window loses focus.
+
+| Xbox | Switch | Action |
+| --- | --- | --- |
+| D-pad / left stick | D-pad / left stick | Move with wraparound |
+| A / B | A / B | Fill / cross |
+| Y / X | X / Y | Mark ? / erase |
+| LB | L | Toggle blue clues for lines with a deducible move |
+| Hold RB | Hold R | Count distinct cells, starting at 1. Release to clear the overlay |
+| LT / RT | ZL / ZR | Undo / redo editable marks. Right stick left / right also works |
+| Click right stick | Click right stick | Show controls |
+| Menu | + or − | Pause. In Hint Mode choose a reward with the D-pad and press A to redeem |
+| B | B | Close help or resume |
+| A | A | Start another puzzle after a clear or game over |
+
+Hold a face button while moving to paint when drag painting is enabled. Rewind preserves locked correct answers, mistakes, spent lives and server checks. Navigation skips hidden clues and may skip complex lines on large grids. Switch layout detection uses the controller name reported by the browser.
+
 ## Hint Mode (local fork)
 
 Run `npm ci` once and `npm run dev` to start the local client. In the Archipelago tab, select **Hint Mode** and connect with your existing game's slot. Keep your normal game client connected. No Nonopelagram APWorld is required.

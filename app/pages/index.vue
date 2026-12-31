@@ -2,6 +2,7 @@
   declare const __APP_VERSION__: string;
   const appVersion = __APP_VERSION__;
 
+  import type { Mark } from '~/utils/nonogram';
   import NonogramBoard from '~/components/NonogramBoard.vue';
   import ThemePicker from '~/components/ThemePicker.vue';
   import LanguageSwitcher from '~/components/LanguageSwitcher.vue';
@@ -737,13 +738,6 @@
       return; // Can't modify already-resolved cells
     }
 
-    // "?" is a pure planning annotation: toggle it, never award coins, never deal damage.
-    if (mode === 'maybe') {
-      cycleCell(r, c, 'maybe');
-      player.value = player.value.slice();
-      return;
-    }
-
     // Apply the change
     cycleCell(r, c, mode);
     // Force reactivity update (simple fix for mobile mistake display)
@@ -751,6 +745,14 @@
 
     // Check result after change
     const newState = player.value[r]?.[c];
+
+    if (padConnected.value && currentState && newState && currentState !== newState) {
+      redo.length = 0;
+      if (newState !== (shouldBeFilled ? 'fill' : 'x')) {
+        undo.push({ r, c, before: currentState, after: newState });
+      }
+    }
+    if (mode === 'maybe') return;
 
     // Award coins for correct placements
     if (mode === 'fill' && newState === 'fill') {
@@ -1041,6 +1043,99 @@
 
   // Mobile navigation drawer (replaces the cramped horizontal tab bar).
   const mobileMenuOpen = ref(false);
+  const padActive = ref(false);
+  const counted = reactive(new Map<number, number>());
+  const navigation = ref(false);
+  const switchPad = ref(false);
+  const panel = ref<'pause' | 'help' | null>(null);
+  const rewardIndex = ref(0);
+  const selectedReward = computed(() => rewards[rewardIndex.value]!);
+
+  // Only rewind editable marks. Correct cells, spent lives and sent checks stay final.
+  type Edit = { r: number; c: number; before: Mark; after: Mark };
+  const undo: Edit[] = [];
+  const redo: Edit[] = [];
+  function rewind(back: boolean) {
+    const history = back ? undo : redo;
+    while (history.length) {
+      const edit = history.pop()!;
+      const { r, c, before, after } = edit;
+      if (player.value[r]?.[c] !== (back ? after : before)) continue;
+      player.value[r]![c] = back ? before : after;
+      player.value = player.value.slice();
+      cursorR.value = r;
+      cursorC.value = c;
+      (back ? redo : undo).push(edit);
+      return;
+    }
+  }
+  function resetPad() {
+    padActive.value = false;
+    counted.clear();
+  }
+  watch(solution, () => {
+    resetPad();
+    undo.length = redo.length = 0;
+    panel.value = null;
+  });
+  function countCell() {
+    const cell = cursorR.value * cols.value + cursorC.value;
+    if (!counted.has(cell)) counted.set(cell, counted.size + 1);
+  }
+
+  const padConnected = useGamepad(
+    () => isClientReady.value && !mobileMenuOpen.value && (!isMobile.value || activeMobileTab.value === 'puzzle'),
+    ({ dr, dc, pressed, held, switchLayout }) => {
+      padActive.value = true;
+      switchPad.value = switchLayout;
+      const a = switchLayout ? 1 : 0;
+      const b = switchLayout ? 0 : 1;
+      if (!held(5)) counted.clear();
+      if (pressed(11) || pressed(9) || pressed(8)) {
+        counted.clear();
+        panel.value = panel.value ? null : pressed(11) ? 'help' : 'pause';
+        return;
+      }
+      if (panel.value) {
+        if (pressed(b)) panel.value = null;
+        else if (panel.value === 'pause' && hintConnected.value) {
+          if (pressed(a)) void hints.redeem(selectedReward.value);
+          else rewardIndex.value = (rewardIndex.value + (dc || dr) + rewards.length) % rewards.length;
+        }
+        return;
+      }
+      if (solved.value || gameOver.value) {
+        if (pressed(a)) {
+          cursorR.value = cursorC.value = 0;
+          randomize(solved.value);
+        }
+        return;
+      }
+      if (pressed(4)) navigation.value = !navigation.value;
+      if (held(5)) countCell();
+      if (dr || dc) moveCursor(dr, dc);
+      if (held(5)) {
+        countCell();
+        return;
+      }
+      if (pressed(6) || pressed(7)) return rewind(pressed(6));
+      const actions = [[a, 'fill'], [b, 'x'], [3, 'maybe'], [2, 'erase']] as const;
+      for (const [key, mode] of actions) {
+        const paint = (dr || dc) && effectiveDragPainting.value && held(key);
+        if (!pressed(key) && (!paint || player.value[cursorR.value]?.[cursorC.value] === mode)) continue;
+        handleCellChange(cursorR.value, cursorC.value, mode);
+        break;
+      }
+    },
+    resetPad,
+  );
+  watch(padConnected, connected => {
+    if (!connected) {
+      panel.value = null;
+      navigation.value = false;
+    }
+  });
+
   const mobileMenuItems = computed(() => {
     const list: { key: MobileTab; label: string }[] = [
       { key: 'puzzle', label: t('tabs.puzzle') },
@@ -1461,7 +1556,31 @@
     </div>
   </div>
 
-  <div v-show="!isLoading" class="h-screen bg-neutral-950 text-neutral-100 flex flex-col overflow-hidden">
+  <div v-if="panel" role="dialog" aria-modal="true" aria-label="Controller menu"
+    class="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4" @click.self="panel = null">
+    <div class="w-full max-w-sm space-y-4 rounded-lg border border-neutral-700 bg-neutral-900 p-5 text-sm text-neutral-200">
+      <h2 class="text-lg font-bold">{{ panel === 'help' ? 'Controller help' : 'Puzzle paused' }}</h2>
+      <dl v-if="panel === 'help'" class="grid grid-cols-2 gap-y-2">
+        <dt>D-pad / left stick</dt><dd>Move cursor</dd>
+        <dt>A / B</dt><dd>Fill / cross</dd>
+        <dt>{{ switchPad ? 'X / Y' : 'Y / X' }}</dt><dd>Mark ? / erase</dd>
+        <dt>L / LB</dt><dd>Toggle blue clues</dd>
+        <dt>Hold R / RB</dt><dd>Count cells</dd>
+        <dt>Triggers or right stick</dt><dd>Undo / redo edits</dd>
+        <dt>Menu / + / −</dt><dd>Pause and hints</dd>
+      </dl>
+      <template v-else-if="hintConnected">
+        <p class="font-semibold text-amber-300">{{ hints.wallet.points }} hint points</p>
+        <p>← {{ selectedReward.name }} · {{ selectedReward.cost }} pts →</p>
+        <button class="btn-primary w-full disabled:opacity-50" :disabled="hints.busy || hints.wallet.points < selectedReward.cost"
+          @click="hints.redeem(selectedReward)">A · Redeem hint</button>
+        <p role="status">{{ hints.message }}</p>
+      </template>
+      <p v-else>Archipelago stays connected while the puzzle is paused.</p>
+      <button type="button" class="btn-secondary w-full" @click="panel = null">B · Resume</button>
+    </div>
+  </div>
+  <div v-show="!isLoading" :inert="!!panel" class="h-screen bg-neutral-950 text-neutral-100 flex flex-col overflow-hidden">
     <!-- Mobile top bar with burger menu (mobile only) -->
     <div class="lg:hidden flex items-center gap-2 border-b border-neutral-700/50 bg-neutral-900/95 shrink-0 px-3 py-2">
       <button
@@ -1582,6 +1701,15 @@
             </div>
           </div>
 
+          <div v-if="padConnected" class="mb-2 flex flex-wrap gap-x-3 text-xs text-neutral-300">
+            <span v-if="solved || gameOver" class="text-amber-300">A · Next puzzle</span>
+            <template v-else>
+              <span>A Fill · B Cross · {{ switchPad ? 'X' : 'Y' }} Mark</span>
+              <span :class="{ 'text-sky-400': navigation }">L / LB Navigation</span>
+              <span class="font-semibold text-cyan-300">R / RB Count {{ counted.size || '' }}</span>
+            </template>
+            <button @click="panel = 'help'" class="underline">R3 Help</button>
+          </div>
           <div
             v-if="solved"
             class="mb-4 sm:mb-6 p-3 sm:p-4 rounded-sm border border-accent-500/40 bg-accent-500/10 text-accent-200 celebration-glow animate-slide-up"
@@ -1696,8 +1824,10 @@
                   :is-row-hint-revealed="items.isRowHintRevealed"
                   :is-col-hint-revealed="items.isColHintRevealed"
                   :mobile-cell-mode="mobileCellMode"
-                  :cursor-row="isMobile ? cursorR : -1"
-                  :cursor-col="isMobile ? cursorC : -1"
+                  :counted="counted"
+                  :navigation="navigation"
+                  :cursor-row="isMobile || padActive ? cursorR : -1"
+                  :cursor-col="isMobile || padActive ? cursorC : -1"
                   :highlight-lines="highlightLines"
                   :reserved-bottom="controlsReserve"
                   :disabled="gameOver && !solved"
@@ -2372,7 +2502,7 @@
                     :class="{ 'opacity-60 pointer-events-none': items.archipelagoMode.value }"
                   >
                     <div v-if="items.archipelagoMode.value" class="text-xs text-amber-300/70">{{ $t('settings.gameActionsLocked') }}</div>
-                    <button type="button" class="btn-destructive w-full" @click="clearPlayer()">{{ $t('settings.clearCurrent') }}</button>
+                    <button type="button" class="btn-destructive w-full" @click="clearPlayer(); undo.length = redo.length = 0">{{ $t('settings.clearCurrent') }}</button>
                     <button
                       type="button"
                       class="btn-destructive w-full opacity-75 hover:opacity-100"

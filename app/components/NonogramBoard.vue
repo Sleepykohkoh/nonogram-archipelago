@@ -1,5 +1,6 @@
 <script setup lang="ts">
   import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
+  import { hasForcedMove } from '~/utils/nonogram';
   import type { Cell, Mark } from '~/utils/nonogram';
 
   const props = defineProps<{
@@ -19,7 +20,9 @@
     isRowHintRevealed?: (rowIndex: number) => boolean;
     isColHintRevealed?: (colIndex: number) => boolean;
     mobileCellMode?: 'fill' | 'x' | 'maybe'; // For mobile mode toggle
-    cursorRow?: number; // Mobile D-pad cursor cell (-1 to hide)
+    cursorRow?: number; // D-pad cursor cell (-1 to hide)
+    counted?: Map<number, number>;
+    navigation?: boolean;
     cursorCol?: number;
     highlightLines?: boolean; // Highlight active row/column + clues (D-pad cursor and mouse hover)
     reservedBottom?: number; // px reserved below the board (e.g. mobile D-pad) so the grid still fits
@@ -101,6 +104,7 @@
     hoverCapable.value = typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches;
   });
 
+  watch(() => [props.cursorRow, props.cursorCol], onGridMouseLeave);
   // The hovered cell wins while the pointer is over the grid; otherwise fall back to the D-pad
   // cursor, so both input methods drive the exact same highlight.
   const xRow = computed(() => (hoverRow.value >= 0 ? hoverRow.value : (props.cursorRow ?? -1)));
@@ -343,6 +347,15 @@
     return isRowComplete(r) || isColComplete(c);
   }
 
+  const navigation = computed(() => {
+    if (!props.navigation) return;
+    const marks = props.player.map((row, r) => row.map((m, c) => shouldAutoX(r, c) ? 'x' as const : m));
+    return {
+      rows: props.rowClues.map((clues, r) => props.isRowHintRevealed?.(r) !== false && hasForcedMove(clues, marks[r]!)),
+      cols: props.colClues.map((clues, c) => props.isColHintRevealed?.(c) !== false && hasForcedMove(clues, marks.map(row => row[c]!))),
+    };
+  });
+
   function isRowComplete(r: number): boolean {
     if (!props.solution) return false;
 
@@ -446,7 +459,7 @@
                   }
                   return 'clue-text-default';
                 })(),
-                { 'xhair-clue': xhairOn && c - 1 === xCol },
+                { 'xhair-clue': xhairOn && c - 1 === xCol, 'nav-clue': navigation?.cols[c - 1] },
               ]"
             >
               <!-- show from bottom, hide 0 clues -->
@@ -494,7 +507,7 @@
                   }
                   return 'clue-text-default';
                 })(),
-                { 'xhair-clue': xhairOn && r - 1 === xRow },
+                { 'xhair-clue': xhairOn && r - 1 === xRow, 'nav-clue': navigation?.rows[r - 1] },
               ]"
             >
               <!-- show from right, hide 0 clues -->
@@ -609,8 +622,12 @@
               @pointerup="(e) => onPointerUp(e as PointerEvent)"
               @touchstart="(e) => onPointerDown(e as TouchEvent, Math.floor((idx - 1) / cols), (idx - 1) % cols)"
             >
+              <span v-if="counted?.has(idx - 1)"
+                class="pointer-events-none flex items-center justify-center w-full h-full bg-cyan-950/90 text-cyan-100 font-bold tabular-nums"
+                :style="{ fontSize: Math.min(16, cellSize * (counted.size > 99 ? 0.42 : 0.58)) + 'px' }"
+              >{{ counted.get(idx - 1) }}</span>
               <span
-                v-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'x' || shouldAutoX(Math.floor((idx - 1) / cols), (idx - 1) % cols)"
+                v-else-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'x' || shouldAutoX(Math.floor((idx - 1) / cols), (idx - 1) % cols)"
                 class="text-sm font-bold"
                 :style="{
                   color: (() => {
@@ -640,6 +657,10 @@
 </template>
 
 <style scoped>
+.nav-clue {
+  color: #38bdf8 !important;
+  font-weight: 700;
+}
 .xhair-clue {
   font-weight: 600;
 }
