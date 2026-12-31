@@ -116,7 +116,7 @@
     "port": "Port",
     "playerName": "Player Name",
     "password": "Password",
-    "useSecure": "Use secure connection",
+    "useSecure": "Use Secure Connection",
     "phHost": "localhost",
     "phPort": "38281",
     "phPlayer": "Your player name",

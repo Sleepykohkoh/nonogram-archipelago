@@ -1337,13 +1337,6 @@
   const lockSize = ref(rows.value === cols.value);
 
   const gridSizes = [5, 10, 15, 20];
-  function gridLabel(height: number, width: number) {
-    const size = height + ' × ' + width;
-    if (!hintMode.value) return size;
-    const cells = height * width;
-    return size + ' · ' + puzzlePoints(cells, false) + ' pts · ' + puzzlePoints(cells, true) + ' flawless';
-  }
-
   function chooseGridSize(event: Event) {
     const select = event.target as HTMLSelectElement;
     const size = Number(select.value);
@@ -1731,7 +1724,7 @@
         </dl>
       </div>
       <template v-else-if="hintConnected">
-        <p class="font-semibold text-amber-300">{{ hints.wallet.points }} hint points</p>
+        <p class="font-semibold text-amber-300">{{ hints.wallet.points }} Hint Points</p>
         <p>← {{ selectedReward.name }} · {{ selectedReward.cost }} pts →</p>
         <button class="btn-primary w-full disabled:opacity-50" :disabled="hints.busy || hints.wallet.points < selectedReward.cost"
           @click="hints.redeem(selectedReward)">{{ padConnected ? 'A' : 'Enter' }} · Redeem hint</button>
@@ -2147,7 +2140,7 @@
           >
           <section v-if="hintMode" class="space-y-3">
             <h2 class="font-semibold text-neutral-100">Hint Shop</h2>
-            <p v-if="hintConnected" class="text-lg font-semibold text-amber-300">{{ hints.wallet.points }} hint points</p>
+            <p v-if="hintConnected" class="text-lg font-semibold text-amber-300">{{ hints.wallet.points }} Hint Points</p>
             <p v-else class="text-sm text-neutral-300">Connect on the Archipelago tab to earn points and buy hints.</p>
             <button v-for="reward in rewards" :key="reward.name" class="btn-secondary w-full flex items-center justify-between gap-2 text-left text-sm disabled:opacity-60"
               :disabled="!hintConnected || hints.busy || hints.wallet.points < reward.cost" @click="hints.redeem(reward)">
@@ -2709,15 +2702,29 @@
               </div>
 
               <div class="bg-neutral-800/30 rounded-sm p-4 space-y-4">
-                <div class="flex flex-col gap-1 text-sm">
-                  <label for="grid-size">Grid size</label>
-                  <select id="grid-size" class="rounded border border-neutral-600 bg-neutral-900 px-2 py-1"
-                    :disabled="items.archipelagoMode.value" :value="rows === cols ? rows : 0"
-                    @change="chooseGridSize">
-                    <option v-if="rows !== cols || !gridSizes.includes(rows)" :value="rows === cols ? rows : 0" disabled>{{ gridLabel(rows, cols) }}</option>
-                    <option v-for="size in gridSizes" :key="size" :value="size">{{ gridLabel(size, size) }}</option>
-                  </select>
-                </div>
+                <table class="w-full text-center text-sm tabular-nums">
+                  <thead class="text-xs text-neutral-300">
+                    <tr>
+                      <th scope="col" class="text-left font-medium"><label for="grid-size">Grid Size</label></th>
+                      <th v-if="hintMode" scope="col" class="font-medium">Points</th>
+                      <th v-if="hintMode" scope="col" class="font-medium">Flawless</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td class="pt-1 text-left">
+                        <select id="grid-size" class="rounded border border-neutral-600 bg-neutral-900 px-2 py-1"
+                          :disabled="items.archipelagoMode.value" :value="rows === cols ? rows : 0"
+                          @change="chooseGridSize">
+                          <option v-if="rows !== cols || !gridSizes.includes(rows)" :value="rows === cols ? rows : 0" disabled>{{ rows }}×{{ cols }}</option>
+                          <option v-for="size in gridSizes" :key="size" :value="size">{{ size }}×{{ size }}</option>
+                        </select>
+                      </td>
+                      <td v-if="hintMode" class="pt-1">{{ puzzlePoints(rows * cols, false) }}</td>
+                      <td v-if="hintMode" class="pt-1 font-semibold text-amber-300">{{ puzzlePoints(rows * cols, true) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
                 <label class="flex items-center gap-2 text-sm font-semibold text-neutral-100">
                   <input v-model="hintMode" type="checkbox" class="checkbox-field" :disabled="connection === 'connected' || connection === 'connecting'" />
                   Hint Mode
@@ -2747,7 +2754,7 @@
                     <input v-model="password" type="password" class="input-field" :placeholder="$t('ap.phPassword')" />
                     <label v-if="password" class="flex gap-2 items-center text-xs text-neutral-300">
                       <input type="checkbox" v-model="rememberPassword" class="checkbox-field" />
-                      Keep password in this tab for reconnect on refresh
+                      Remember Password for Refresh in This Tab
                     </label>
                   </div>
                   <div class="flex items-center gap-3 pt-2">

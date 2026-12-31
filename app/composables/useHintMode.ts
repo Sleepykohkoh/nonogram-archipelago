@@ -3,7 +3,7 @@ import { ref } from 'vue';
 
 export const rewards = [
   { name: 'Random', cost: 25, filter: 'any' },
-  { name: 'Useful or progression', cost: 50, filter: 'useful' },
+  { name: 'Useful or Progression', cost: 50, filter: 'useful' },
   { name: 'Progression', cost: 100, filter: 'progression' },
 ] as const;
 
