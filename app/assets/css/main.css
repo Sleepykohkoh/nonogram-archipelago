@@ -1,5 +1,14 @@
 @import 'tailwindcss';
 
+@theme {
+  --text-2xs: 0.8125rem;
+  --text-2xs--line-height: 1.35;
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.4;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.4;
+}
+
 /* Base styles */
 :root {
   /* Default theme - High Contrast */
@@ -98,7 +107,8 @@ body {
     var(--color-surface-bg-gradient-end) 100%
   );
   background-attachment: fixed;
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: system-ui, 'Segoe UI', sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Component styles */
@@ -180,7 +190,7 @@ body {
 }
 
 .tab-button {
-  @apply flex-1 px-3 py-2 text-xs font-medium transition-all duration-200;
+  @apply flex-1 px-1.5 py-2 text-xs font-semibold transition-all duration-200;
 }
 
 .tab-button:hover {
@@ -531,5 +541,6 @@ body[data-palette="Paper"] :is(.text-white, .text-white\/70):not([class*="bg-lim
   border-radius: 0.25rem;
   background: var(--color-neutral-800);
   color: var(--color-neutral-100);
-  font: 600 0.95em system-ui, sans-serif;
+  font-family: inherit;
+  font-weight: 600;
 }

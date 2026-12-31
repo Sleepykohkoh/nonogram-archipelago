@@ -559,10 +559,15 @@
   border-radius: 5px;
   isolation: isolate;
 }
-.board-clue {
+.board-clue,
+.cell-count {
+  font-family: Arial, Helvetica, sans-serif;
   font-variant-numeric: tabular-nums;
-  font-family: ui-monospace, Consolas, monospace;
-  font-size: clamp(9px, calc(var(--cell) * 0.34), 32px);
+  font-weight: 700;
+}
+.board-clue {
+  /* Leave room for two digits in a column, even on narrow boards. */
+  font-size: clamp(min(12px, var(--cell) * 0.8), var(--cell) * 0.42, 40px);
 }
 .cell-mark {
   font-size: clamp(6px, calc(var(--cell) * 0.62), 90px);
@@ -619,9 +624,6 @@
 .nav-clue {
   color: var(--board-navigation) !important;
   font-weight: 700;
-}
-.xhair-clue {
-  font-weight: 800;
 }
 .cursor-guides .xhair-clue {
   text-shadow: 0 1px 3px var(--board-empty);

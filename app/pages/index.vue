@@ -1716,7 +1716,7 @@
     <span v-if="shopNotice.icon" class="text-lg">{{ shopNotice.icon }}</span>
     <div class="text-left">
       <div class="text-xs font-semibold text-emerald-300">{{ shopNotice.title }}</div>
-      <div class="text-[11px] text-neutral-300">{{ shopNotice.detail }}</div>
+      <div class="text-2xs text-neutral-300">{{ shopNotice.detail }}</div>
     </div>
   </div>
   <!-- Loading Screen with inline styles for SSR -->
@@ -1889,7 +1889,7 @@
               <span v-if="hintMode" class="text-sm font-bold text-amber-300">{{ hintConnected ? hints.wallet.points + ' pts' : 'Hint Mode' }}</span>
               <div v-else class="flex items-center gap-1 sm:gap-2">
                 <span class="text-xs sm:text-sm text-neutral-400">{{ $t('status.coins') }}</span>
-                <span class="text-base sm:text-lg font-bold text-amber-400">🪙 {{ items.coins.value }}<span v-if="items.archipelagoMode.value && !items.unlimitedCoins.value" class="text-[11px] font-normal text-amber-400/60"> / {{ items.coinCap.value }}</span></span>
+                <span class="text-base sm:text-lg font-bold text-amber-400">🪙 {{ items.coins.value }}<span v-if="items.archipelagoMode.value && !items.unlimitedCoins.value" class="text-2xs font-normal text-amber-400/60"> / {{ items.coinCap.value }}</span></span>
                 <span v-if="items.unlimitedCoins.value" class="text-xs text-neutral-500">(∞)</span>
               </div>
               <!-- Power-ups: click an icon to use it directly -->
@@ -1930,7 +1930,7 @@
                   </div>
                   <!-- Archipelago: show what solving this puzzle unlocked -->
                   <div v-if="solvedItems.length > 0 || solvedUnlockedChecks.length > 0 || goalCompleted" class="mt-1 flex flex-col gap-2">
-                    <div class="text-[11px] uppercase tracking-wider text-accent-300/70">
+                    <div class="text-2xs uppercase tracking-wider text-accent-300/70">
                       {{ solvedItems.length > 0 ? $t('log.itemsSent') : $t('log.checksUnlocked') }}
                     </div>
                     <!-- Items found (scouted): source location (the check) + item it yielded + recipient -->
@@ -2069,8 +2069,8 @@
                   <!-- Row numbers -->
                   <div class="flex flex-col mr-1">
                     <!-- Spacer for column header row -->
-                    <div class="h-3 mb-1"></div>
-                    <div v-for="r in rows" :key="`row-num-${r}`" class="h-3 text-[8px] text-neutral-500 flex items-center justify-end pr-1">
+                    <div class="h-5 mb-1"></div>
+                    <div v-for="r in rows" :key="`row-num-${r}`" class="h-5 text-2xs text-neutral-500 flex items-center justify-end pr-1">
                       {{ r }}
                     </div>
                   </div>
@@ -2078,15 +2078,15 @@
                   <div>
                     <!-- Column numbers -->
                     <div class="flex mb-1">
-                      <div v-for="c in cols" :key="`col-num-${c}`" class="w-3 text-[8px] text-neutral-500 text-center">
+                      <div v-for="c in cols" :key="`col-num-${c}`" class="w-5 h-5 text-2xs text-neutral-500 text-center">
                         {{ c }}
                       </div>
                     </div>
                     <div
                       class="grid gap-0 border border-neutral-600"
                       :style="{
-                        gridTemplateColumns: `repeat(${cols}, 12px)`,
-                        gridTemplateRows: `repeat(${rows}, 12px)`,
+                        gridTemplateColumns: `repeat(${cols}, 20px)`,
+                        gridTemplateRows: `repeat(${rows}, 20px)`,
                       }"
                     >
                       <div v-for="(row, r) in solution" :key="`debug-row-${r}`" class="contents">
@@ -2106,7 +2106,7 @@
                 </div>
 
                 <!-- Show each row's raw solution data + computed hints side by side -->
-                <div class="text-[10px] text-neutral-400 font-mono space-y-1">
+                <div class="text-2xs text-neutral-400 font-mono space-y-1">
                   <div class="text-neutral-500 mb-2">Row data: [solution cells] → [computed hints]</div>
                   <div v-for="(row, r) in solution" :key="`debug-row-data-${r}`" class="flex items-center gap-2">
                     <span class="text-neutral-500 w-8">R{{ r + 1 }}:</span>
@@ -2118,7 +2118,7 @@
               </div>
             </div>
           </div>
-          <div v-if="!solvedHidden" class="puzzle-prompts order-last shrink-0 mt-2 flex flex-wrap justify-end items-center gap-x-3 gap-y-1 text-xs text-neutral-300">
+          <div v-if="!solvedHidden" class="puzzle-prompts order-last shrink-0 mt-2 flex flex-wrap justify-end items-center gap-x-3 gap-y-1 text-2xs text-neutral-300">
             <template v-if="solved && !touchControls">
               <span v-if="!items.archipelagoMode.value"><kbd>← →</kbd> Size</span>
               <span><kbd>{{ usingPad ? 'A' : 'Enter' }}</kbd> Next Puzzle</span>
@@ -2229,7 +2229,7 @@
             class="sticky top-0 z-10 -mx-4 px-4 py-2 flex items-center gap-2 bg-neutral-900/95 backdrop-blur border-b border-neutral-700/50"
           >
             <span class="text-xs text-neutral-400">{{ $t('status.coins') }}</span>
-            <span class="text-base font-bold text-amber-400">🪙 {{ items.coins.value }}<span v-if="items.archipelagoMode.value && !items.unlimitedCoins.value" class="text-[11px] font-normal text-amber-400/60"> / {{ items.coinCap.value }}</span></span>
+            <span class="text-base font-bold text-amber-400">🪙 {{ items.coins.value }}<span v-if="items.archipelagoMode.value && !items.unlimitedCoins.value" class="text-2xs font-normal text-amber-400/60"> / {{ items.coinCap.value }}</span></span>
             <span v-if="items.unlimitedCoins.value" class="text-xs text-neutral-500">(∞)</span>
           </div>
           <div class="space-y-6" :class="{ 'pt-3': isMobile }">
@@ -2272,7 +2272,7 @@
                 >
                   <div class="text-left">
                     <span>👁️ {{ $t('shop.tempHint') }}</span>
-                    <div class="text-[10px] opacity-70">{{ $t('controls.revealHint') }}</div>
+                    <div class="text-2xs opacity-90">{{ $t('controls.revealHint') }}</div>
                   </div>
                   <span class="text-xs">🪙 {{ items.TEMP_HINT_COST.value }}</span>
                 </button>
@@ -2292,8 +2292,8 @@
                   >
                     <div class="text-left">
                       <span>{{ $t('shop.walletLevelCheck', { level: items.nextWalletAction.value.level }) }}</span>
-                      <div class="text-[10px] opacity-70">{{ $t('shop.sendsCheck') }}</div>
-                      <div v-if="walletScout" class="text-[10px] text-accent-200/90 flex items-center gap-1">
+                      <div class="text-2xs opacity-90">{{ $t('shop.sendsCheck') }}</div>
+                      <div v-if="walletScout" class="text-2xs text-accent-200/90 flex items-center gap-1">
                         <span>{{ itemIconFor(walletScout) }}</span>
                         <span class="truncate">{{ walletScout.itemName }}</span>
                         <span v-if="itemClassBadge(walletScout)">{{ itemClassBadge(walletScout) }}</span>
@@ -2315,7 +2315,7 @@
                   >
                     <div class="text-left">
                       <span>{{ $t('shop.walletUpgrade', { level: items.nextWalletAction.value.level }) }}</span>
-                      <div class="text-[10px] opacity-70">{{ $t('shop.maxCoins', { from: items.coinCap.value, to: items.WALLET_CAPS[items.nextWalletAction.value.level] }) }}</div>
+                      <div class="text-2xs opacity-90">{{ $t('shop.maxCoins', { from: items.coinCap.value, to: items.WALLET_CAPS[items.nextWalletAction.value.level] }) }}</div>
                     </div>
                     <span class="text-xs">🪙 {{ items.nextWalletAction.value.price }}</span>
                   </button>
@@ -2335,7 +2335,7 @@
                 >
                   <div class="text-left">
                     <span>{{ $t('controls.heal') }}</span>
-                    <div class="text-[10px] opacity-70">{{ items.currentLives.value }}/{{ items.maxLives.value }} {{ $t('shop.livesWord') }}</div>
+                    <div class="text-2xs opacity-90">{{ items.currentLives.value }}/{{ items.maxLives.value }} {{ $t('shop.livesWord') }}</div>
                   </div>
                   <span class="text-xs">&#129689; {{ items.nextHealingCost.value }}</span>
                 </button>
@@ -2355,8 +2355,8 @@
                   >
                     <div class="text-left">
                       <span>{{ $t('shop.heartContainerCheck', { index: items.nextHeartAction.value.index }) }}</span>
-                      <div class="text-[10px] opacity-70">{{ $t('shop.sendsCheck') }}</div>
-                      <div v-if="heartScout" class="text-[10px] text-accent-200/90 flex items-center gap-1">
+                      <div class="text-2xs opacity-90">{{ $t('shop.sendsCheck') }}</div>
+                      <div v-if="heartScout" class="text-2xs text-accent-200/90 flex items-center gap-1">
                         <span>{{ itemIconFor(heartScout) }}</span>
                         <span class="truncate">{{ heartScout.itemName }}</span>
                         <span v-if="itemClassBadge(heartScout)">{{ itemClassBadge(heartScout) }}</span>
@@ -2378,7 +2378,7 @@
                   >
                     <div class="text-left">
                       <span>{{ items.zeldaHeartMode.value ? $t('shop.buyQuarterHeart') : $t('shop.buyHeart') }}</span>
-                      <div class="text-[10px] opacity-70">
+                      <div class="text-2xs opacity-90">
                         <template v-if="items.zeldaHeartMode.value">{{ items.heartQuarters.value }}/4 &#9829; - {{ items.maxLives.value }}/10 max</template>
                         <template v-else>{{ items.maxLives.value }}/10 {{ $t('shop.maxHearts') }}</template>
                       </div>
@@ -2401,7 +2401,7 @@
                 >
                   <div class="text-left">
                     <span>📈 {{ $t('shop.increaseDifficulty') }}</span>
-                    <div class="text-[10px] opacity-70">
+                    <div class="text-2xs opacity-90">
                       {{ items.currentDifficulty.value }}x{{ items.currentDifficulty.value }} →
                       {{ nextActiveSize }}x{{ nextActiveSize }}
                     </div>
@@ -2411,7 +2411,7 @@
                 <!-- Locked hint: finish every puzzle of the current tier first -->
                 <p
                   v-if="items.archipelagoMode.value && (nextActiveSize !== null) && items.requireTierCompletion.value && !currentTierComplete"
-                  class="text-[11px] text-amber-400/80 -mt-1 px-1"
+                  class="text-2xs text-amber-400/80 -mt-1 px-1"
                 >
                   {{ $t('difficulty.tierHint', { size: apDifficultyKey }) }}
                   ({{ items.puzzlesCompleted[apDifficultyKey] }}/{{ items.PUZZLE_COUNTS[apDifficultyKey] }})
@@ -2424,7 +2424,7 @@
                 >
                   <div class="text-left">
                     <span>📉 {{ $t('shop.decreaseDifficulty') }}</span>
-                    <div class="text-[10px] opacity-70">
+                    <div class="text-2xs opacity-90">
                       {{ items.currentDifficulty.value }}x{{ items.currentDifficulty.value }} →
                       {{ prevActiveSize }}x{{ prevActiveSize }}
                     </div>
@@ -2473,7 +2473,7 @@
               <!-- Appearance & Language -->
               <section class="space-y-3">
                 <h3 class="section-heading">{{ $t('settings.appearance') }}</h3>
-                <div class="bg-neutral-800/30 rounded-sm p-4 flex flex-row gap-3 items-start">
+                <div class="bg-neutral-800/30 rounded-sm p-3 flex flex-wrap gap-2 items-start">
                   <LanguageSwitcher />
                   <ThemePicker @select="boardColors.preset = 'Theme'" />
                 </div>
@@ -2837,11 +2837,11 @@
                   </div>
                 </fieldset>
 
-                <div class="flex gap-3 pt-2">
-                  <button v-if="!hintConnected" class="btn-primary flex-1" @click="handleConnect()" :disabled="connection === 'connected' || connection === 'connecting'">
+                <div class="flex flex-wrap gap-2 pt-2">
+                  <button v-if="!hintConnected" class="btn-primary flex-1 text-sm" @click="handleConnect()" :disabled="connection === 'connected' || connection === 'connecting'">
                     {{ connection === 'connecting' ? $t('ap.connecting') : $t('ap.connect') }}
                   </button>
-                  <button class="btn-secondary" @click="disconnectSession()" :disabled="connection !== 'connected'">{{ $t('ap.disconnect') }}</button>
+                  <button class="btn-secondary flex-1 text-sm" @click="disconnectSession()" :disabled="connection !== 'connected'">{{ $t('ap.disconnect') }}</button>
                 </div>
 
                 <p v-if="hintMode && !hintConnected" role="status" class="text-sm text-accent-200">{{ hints.message }}</p>
@@ -2863,7 +2863,7 @@
               <!-- Goal panel (collapsible: total in the summary, per-size detail inside) -->
               <details class="group rounded-sm border border-amber-500/30 bg-amber-500/10 px-3 py-2">
                 <summary class="cursor-pointer list-none">
-                  <div class="text-[11px] uppercase tracking-wider text-amber-300/70">{{ $t('common.goal') }}</div>
+                  <div class="text-2xs uppercase tracking-wider text-amber-300/70">{{ $t('common.goal') }}</div>
                   <div class="mt-0.5 flex items-center gap-2 text-sm text-amber-200">
                     <span>&#127919;</span>
                     <span>{{ $t('board.complete') }}<span class="font-semibold">{{ items.goalTarget.value }}</span> {{ $t('goals.gridsWord') }}</span>
@@ -2946,7 +2946,7 @@
                 <div
                   v-for="(msg, idx) in messageLog"
                   :key="idx"
-                  class="text-xs py-1 border-b border-neutral-700/30 last:border-0"
+                  class="text-sm break-words py-1 border-b border-neutral-700/30 last:border-0"
                   :class="{
                     'text-lime-300': msg.type === 'item',
                     'text-red-300': msg.type === 'error',
@@ -2954,7 +2954,7 @@
                     'text-neutral-400': msg.type === 'info',
                   }"
                 >
-                  <span class="text-neutral-600 mr-2">{{ msg.time.toLocaleTimeString() }}</span>
+                  <span class="text-neutral-500 text-2xs mr-2">{{ msg.time.toLocaleTimeString() }}</span>
                   {{ msg.text }}
                 </div>
               </div>
@@ -3158,10 +3158,10 @@
 
     <!-- Bottom status bar -->
     <footer class="shrink-0 border-t border-neutral-700/50 bg-neutral-950/90 backdrop-blur-lg">
-      <div class="px-6 py-3">
-        <div class="flex items-center gap-4">
+      <div class="px-3 sm:px-6 py-2">
+        <div class="flex items-center gap-3">
           <!-- Left side: Status indicator and controls info -->
-          <div class="flex items-center gap-4 w-1/2">
+          <div class="flex items-center gap-2 sm:gap-4 shrink-0">
             <div class="status-indicator shrink-0">
               <span class="status-dot" :class="statusMeta.dot"></span>
               <span class="text-neutral-400 font-medium">{{ hintMode ? 'Hint Mode' : $t('tabs.archipelago') }}</span>
@@ -3176,19 +3176,19 @@
             </div>
           </div>
 
-          <!-- Right side: Latest item message (sent or received) and version (always takes half) -->
-          <div class="w-1/2 text-xs text-neutral-400 truncate text-right">
+          <!-- Right side: Latest item message (sent or received) and version -->
+          <div class="flex-1 min-w-0 text-xs text-neutral-400 flex justify-end items-center gap-3">
             <button
               v-if="latestItemMessage"
               :key="latestItemMessage"
               @click="navigateToChat"
-              class="inline-block animate-message-flash hover:text-lime-400 transition-colors cursor-pointer"
+              class="truncate animate-message-flash hover:text-lime-400 transition-colors cursor-pointer"
             >
-              <span class="opacity-60">{{ $t('log.latest') }}</span> {{ latestItemMessage }}
+              <span>{{ $t('log.latest') }}</span> {{ latestItemMessage }}
             </button>
-            <span v-else class="opacity-50">{{ $t('log.noItemMessages') }}</span>
+            <span v-else class="truncate hidden sm:inline">{{ $t('log.noItemMessages') }}</span>
             <!-- version -->
-            <span class="ml-4 opacity-50">v{{ appVersion }}</span>
+            <span class="hidden sm:inline text-2xs">v{{ appVersion }}</span>
           </div>
         </div>
       </div>
