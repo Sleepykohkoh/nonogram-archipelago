@@ -1128,7 +1128,7 @@
       break;
     }
   }
-  const padConnected = useGamepad(boardEnabled, input => {
+  const { connected: padConnected, status: padStatus, steam } = useGamepad(boardEnabled, input => {
     switchPad.value = input.switchLayout;
     handleInput(input);
   }, resetCursor);
@@ -1161,7 +1161,7 @@
   }
   watch(padConnected, connected => {
     if (!connected) {
-      panel.value = null;
+      if (panel.value !== 'help') panel.value = null;
       navigation.value = false;
     }
   });
@@ -1591,6 +1591,14 @@
     <div class="w-full max-w-md max-h-[90vh] overflow-auto space-y-4 rounded-lg border border-neutral-700 bg-neutral-900 p-5 text-sm text-neutral-200">
       <h2 class="text-lg font-bold">{{ panel === 'help' ? 'Controls' : 'Puzzle paused' }}</h2>
       <div v-if="panel === 'help'" class="space-y-4">
+        <section class="rounded border border-neutral-700 bg-neutral-800 p-3 space-y-2">
+          <p class="break-words" :class="padConnected ? 'text-lime-300' : 'text-neutral-300'">{{ padStatus }}</p>
+          <button class="btn-secondary w-full" :disabled="steam.busy.value"
+            @click="steam.listening.value ? steam.disconnect() : steam.connect()">
+            {{ steam.listening.value ? 'Disconnect Steam Controller' : 'Connect Steam Controller' }}
+          </button>
+          <p v-if="steam.status.value" role="status" class="text-amber-300">{{ steam.status.value }}</p>
+        </section>
         <dl class="grid grid-cols-2 gap-y-2">
           <dt>WASD / arrows</dt><dd>Move cursor</dd>
           <dt>C / Enter / left click</dt><dd>Fill</dd>
@@ -1639,6 +1647,7 @@
         </svg>
       </button>
       <span class="text-sm font-semibold text-neutral-100">{{ mobileTabLabel }}</span>
+      <button v-if="activeMobileTab === 'puzzle'" class="text-xs text-neutral-300 underline" @click="panel = 'help'">Controls</button>
 
       <!--
         Archipelago connection state, mobile only. The footer indicator is off-screen on phones, so
@@ -2949,6 +2958,7 @@
               <span v-if="counted.size" class="text-cyan-300 font-semibold">{{ counted.size }} cells</span>
               <span v-else>Hold E + arrows or C + mouse to count</span>
               <button class="ml-3 underline" @click="panel = 'help'">F1 Controls</button>
+
             </div>
             <div>
               <button

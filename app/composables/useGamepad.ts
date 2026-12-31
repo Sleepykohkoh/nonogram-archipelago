@@ -12,6 +12,10 @@ export type PuzzleInput = {
 // browser's Gamepad object, which may be updated in place between frames.
 export function useGamepad(enabled: () => boolean, handle: (input: PuzzleInput) => void, reset: () => void) {
   const connected = ref(false);
+  const steam = useSteamController();
+  const status = ref('');
+  let ignored: boolean[] = [];
+  let native = typeof navigator.getGamepads === 'function';
   let frame = 0;
   let previous: boolean[] = [];
   let direction = 0;
@@ -21,18 +25,42 @@ export function useGamepad(enabled: () => boolean, handle: (input: PuzzleInput) 
 
   function poll(now: number) {
     frame = requestAnimationFrame(poll);
-    const pad = Array.from(navigator.getGamepads()).find(p => p?.connected && p.mapping === 'standard');
+    const direct = steam.current();
+    let browserPad: Gamepad | undefined;
+    if (native && !direct) {
+      try {
+        const pads = Array.from(navigator.getGamepads()).filter((p): p is Gamepad => !!p?.connected);
+        browserPad = pads.find(p => p.buttons.some(b => b.pressed)) ??
+          pads.find(p => p.index === index) ?? pads.find(p => p.mapping === 'standard') ?? pads[0];
+      } catch { native = false; }
+    }
+    const pad = direct ?? browserPad;
     connected.value = !!pad;
-    if (!pad || !document.hasFocus() || !enabled() ||
-        document.activeElement?.matches('input, textarea, select, [contenteditable]')) {
+    const editing = document.activeElement?.matches('input, textarea, select, [contenteditable]');
+    status.value = !document.hasFocus() ? 'Click the game to focus it.' :
+      editing ? 'Leave the text field to resume input.' :
+      direct ? 'Steam Controller · Direct input active' :
+      browserPad ? browserPad.id + (browserPad.mapping ? '' : ' · Basic mapping') :
+      steam.listening.value ? 'Waiting for controller data. Wake the controller or reconnect the receiver.' :
+      native ? 'No gamepad detected. Press a button and release it.' : 'Browser gamepad access unavailable.';
+    if (!pad || !document.hasFocus() || !enabled() || editing) {
       if (ready) pause();
       return;
     }
 
     const buttons = pad.buttons.map(b => b.pressed);
     // Right stick left/right also scrubs the editable move history.
-    buttons[6] ||= (pad.axes[2] ?? 0) < -0.65;
-    buttons[7] ||= (pad.axes[2] ?? 0) > 0.65;
+    if (pad.mapping === 'standard') {
+      buttons[6] ||= (pad.axes[2] ?? 0) < -0.65;
+      buttons[7] ||= (pad.axes[2] ?? 0) > 0.65;
+    }
+    // Ignore only buttons already down on focus. A stuck button must not block the rest.
+    if (ready && index !== pad.index) pause();
+    if (!ready) ignored = buttons.slice();
+    buttons.forEach((down, i) => {
+      if (!down) ignored[i] = false;
+      if (ignored[i]) buttons[i] = false;
+    });
     const held = (i: number) => !!buttons[i];
     const pressed = (i: number) => held(i) && !previous[i];
     let dc = Number(held(15)) - Number(held(14));
@@ -43,13 +71,12 @@ export function useGamepad(enabled: () => boolean, handle: (input: PuzzleInput) 
       else if (Math.abs(y) > 0.55) dr = Math.sign(y);
     }
 
-    // Require neutral after connecting or typing so a held button can't edit a cell.
     const next = dr * 3 + dc;
-    if (ready && index !== pad.index) pause();
     if (!ready) {
       index = pad.index;
-      ready = !next && !buttons.some(Boolean);
-      direction = 0;
+      ready = true;
+      direction = next;
+      repeatAt = now + 300;
     } else {
       const move = next !== 0 && (next !== direction || now >= repeatAt);
       if (move) repeatAt = now + (next === direction ? 95 : 300);
@@ -66,8 +93,6 @@ export function useGamepad(enabled: () => boolean, handle: (input: PuzzleInput) 
     reset();
   }
   onMounted(() => {
-    if (!navigator.getGamepads) return;
-    try { navigator.getGamepads(); } catch { return; } // Blocked by browser permissions.
     window.addEventListener('blur', pause);
     frame = requestAnimationFrame(poll);
   });
@@ -75,5 +100,5 @@ export function useGamepad(enabled: () => boolean, handle: (input: PuzzleInput) 
     window.removeEventListener('blur', pause);
     cancelAnimationFrame(frame);
   });
-  return connected;
+  return { connected, status, steam };
 }

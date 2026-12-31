@@ -20,6 +20,8 @@ Counting starts at 1, includes skipped cells on fast mouse moves, and counts eac
 
 ## Controller support
 
+For a Steam Controller with Valve's 2026 receiver, open the local site in Chrome or Edge. Open **F1 Controls** (or **Controls** on a small screen) and select **Connect Steam Controller**. Choose the Valve receiver in the browser picker. Wait for **Direct input active**, then press Esc to play. Direct mode reads controller input only. It leaves Steam Input settings alone and takes priority over browser gamepads while reports are arriving. Reconnect after reloading the page.
+
 Focus the game, press a button on a standard browser gamepad and release it to activate the controls. Use the web form to connect to Archipelago. Puzzle controls pause when typing or when the window loses focus.
 
 | Xbox | Switch | Action |
