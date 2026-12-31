@@ -57,7 +57,9 @@ export function useGamepad(enabled: () => boolean, handle: (input: PuzzleInput) 
     }
     const pad = direct ?? browserPad;
     connected.value = !!pad;
-    const editing = document.activeElement?.matches('input, textarea, select, [contenteditable]');
+    const editing = document.activeElement?.matches(
+      'input:not([type="checkbox"], [type="range"], [type="color"], [type="button"], [type="submit"], [type="reset"]), textarea, select, [contenteditable]',
+    );
     status.value = !document.hasFocus() ? 'Click the game to focus it.' :
       editing ? 'Leave the text field to resume input.' :
       direct ? 'Steam Controller · Direct input active' :
@@ -70,7 +72,7 @@ export function useGamepad(enabled: () => boolean, handle: (input: PuzzleInput) 
     }
 
     const buttons = pad.buttons.map(b => b.pressed);
-    // Right stick left/right also scrubs the editable move history.
+    // Right stick left/right also scrubs editable mark history.
     if (pad.mapping === 'standard') {
       buttons[GAMEPAD_BUTTON.LT] ||= (pad.axes[2] ?? 0) < -0.65;
       buttons[GAMEPAD_BUTTON.RT] ||= (pad.axes[2] ?? 0) > 0.65;

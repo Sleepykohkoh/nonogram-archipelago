@@ -26,29 +26,25 @@ export function usePuzzleKeyboard(
   enabled: () => boolean,
   handle: (input: PuzzleInput) => void,
   clear: () => void,
-  overGrid: () => boolean,
 ) {
   const keys = new Set<string>();
   let counting = false;
-  let pendingFill = false;
-  let holdTimer: number | undefined;
-
-  function cancelFill() {
-    pendingFill = false;
-    window.clearTimeout(holdTimer);
-  }
 
   function send(button: number | undefined, dr = 0, dc = 0) {
     handle({
       dr, dc, switchLayout: false,
       pressed: i => i === button,
-      held: i => (i === GAMEPAD_BUTTON.RB && counting) || [...keys].some(k =>
-        actions[k] === i && !(k === 'KeyC' && counting && !keys.has('KeyE'))),
+      held: i => (i === GAMEPAD_BUTTON.RB && counting) || [...keys].some(k => actions[k] === i),
     });
   }
 
   function blocked() {
-    return !enabled() || document.activeElement?.matches('input, textarea, select, [contenteditable]');
+    return (
+      !enabled() ||
+      document.activeElement?.matches(
+        'input:not([type="checkbox"], [type="range"], [type="color"], [type="button"], [type="submit"], [type="reset"]), textarea, select, [contenteditable]',
+      )
+    );
   }
 
   function down(e: KeyboardEvent) {
@@ -61,47 +57,24 @@ export function usePuzzleKeyboard(
     e.preventDefault();
     if (e.repeat && (!move || !keys.has(key))) return;
     keys.add(key);
-    // C is both Fill and the mouse ruler. Wait for release or movement to decide.
-    if (key === 'KeyC' && !keys.has('KeyE')) {
-      pendingFill = !counting;
-      if (pendingFill && overGrid()) {
-        holdTimer = window.setTimeout(() => {
-          if (pendingFill && overGrid() && !blocked() && mouseCount()) send(GAMEPAD_BUTTON.RB);
-        }, 220);
-      }
-      return;
-    }
-    if (pendingFill && move) send(GAMEPAD_BUTTON.A);
-    cancelFill();
     if (key === 'KeyE') counting = true;
     send(action === GAMEPAD_BUTTON.LT && e.shiftKey ? GAMEPAD_BUTTON.RT : action, move?.[0], move?.[1]);
   }
 
   function up(e: KeyboardEvent) {
     if (!keys.delete(e.code)) return;
-    if (e.code === 'KeyC') {
-      if (pendingFill && !blocked() && !e.ctrlKey && !e.metaKey && !e.altKey) send(GAMEPAD_BUTTON.A);
-      cancelFill();
-    }
-    if (counting && !keys.has('KeyC') && !keys.has('KeyE')) {
+    if (counting && !keys.has('KeyE')) {
       counting = false;
       clear();
     }
   }
 
-  function mouseCount() {
-    if (!keys.has('KeyC') || keys.has('KeyE')) return counting;
-    cancelFill();
-    counting = true;
-    return true;
-  }
-
   function reset() {
     keys.clear();
-    cancelFill();
     if (counting) clear();
     counting = false;
   }
+
   onMounted(() => {
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
@@ -114,5 +87,6 @@ export function usePuzzleKeyboard(
     window.removeEventListener('blur', reset);
     window.removeEventListener('focusin', reset);
   });
-  return { mouseCount, reset };
+
+  return { mouseCount: () => counting, reset };
 }

@@ -18,6 +18,7 @@
   const { t } = useI18n();
   const resumeKey = 'nonogram_ap_resume';
   const hintMode = ref(sessionStorage.getItem('nonogram_hint_mode') === 'true');
+  const offlineMode = usePersistentRef('ap_offlineMode', false);
   const rememberPassword = ref(false);
   let restoringSlot = '';
   const normalUnique = useConfigRef('unique_solution', false, 'nonogram_nonogram_unique_solution');
@@ -74,6 +75,11 @@
     say,
   } = useArchipelago();
 
+  const localConnection = computed({
+    get: () => !useSecureConnection.value,
+    set: (v: boolean) => { useSecureConnection.value = !v; },
+  });
+
   // Outdated-client detection. This SPA keeps running the bundle it first loaded, so a long-lived
   // tab can still be on old goal/check logic days after a deploy and quietly corrupt a seed. Warn
   // continuously, and re-check right before connecting.
@@ -94,7 +100,20 @@
   let restoringHintBoard = false;
   onBeforeUnmount(hints.disconnect);
 
+  function toggleOfflineMode() {
+    if (connection.value === 'connected' || connection.value === 'connecting') return;
+    if (offlineMode.value) {
+      offlineMode.value = false;
+      items.disableArchipelagoMode();
+    } else {
+      hintMode.value = false;
+      offlineMode.value = true;
+      items.enableArchipelagoMode();
+    }
+  }
+
   async function handleConnect() {
+    offlineMode.value = false;
     messageLog.value = [];
     chatInput.value = '';
     const target = {
@@ -550,9 +569,10 @@
   const unlockedNonConsumables = computed(() => items.unlockedItems.value.filter((item) => item.category !== 'consumable'));
   const lockedNonConsumables = computed(() => items.lockedItems.value.filter((item) => item.category !== 'consumable'));
 
-  // Track completed rows/columns to award coins only once
+  // Track completed rows/columns and credited cells so coins are awarded at most once per puzzle
   const completedRows = ref<Set<number>>(new Set());
   const completedCols = ref<Set<number>>(new Set());
+  const creditedCells = new Set<number>();
   const hasCompletedFirstLineThisPuzzle = ref(false); // Track if we've sent first line check for current puzzle
 
   // --- "Puzzle Solved" banner: show the checks unlocked while solving this puzzle ---
@@ -845,11 +865,14 @@
 
     const currentState = player.value[r]?.[c];
     const shouldBeFilled = solution.value[r]?.[c] === 1;
+    const cellIdx = r * cols.value + c;
+    const lockResolved = effectiveShowMistakes.value;
 
-    // Block changing correct cells (can't erase or toggle off correct answers)
+    // When real-time mistakes are shown, lock confirmed correct answers so they aren't accidentally erased.
+    // When Show Mistakes is off, keep cells editable (creditedCells prevents double coin awards).
     const isCorrectFill = currentState === 'fill' && shouldBeFilled;
     const isCorrectX = currentState === 'x' && !shouldBeFilled;
-    if (isCorrectFill || isCorrectX || isAutoX(r, c)) {
+    if ((lockResolved && (isCorrectFill || isCorrectX)) || isAutoX(r, c)) {
       return; // Can't modify already-resolved cells
     }
 
@@ -863,18 +886,21 @@
 
     if (currentState && newState && currentState !== newState) {
       redo.length = 0;
-      if (newState !== (shouldBeFilled ? 'fill' : 'x')) {
+      if (!lockResolved || newState !== (shouldBeFilled ? 'fill' : 'x')) {
         undo.push({ r, c, before: currentState, after: newState });
       }
     }
     if (mode === 'maybe') return;
 
-    // Award coins for correct placements
+    // Award coins for correct placements (at most once per cell per puzzle)
     if (mode === 'fill' && newState === 'fill') {
       if (shouldBeFilled) {
-        const coinChecks = awardPuzzleCoins(1); // Correct fill
-        if (coinChecks.length > 0) {
-          checkLocations(coinChecks);
+        if (!creditedCells.has(cellIdx)) {
+          creditedCells.add(cellIdx);
+          const coinChecks = awardPuzzleCoins(1); // Correct fill
+          if (coinChecks.length > 0) {
+            checkLocations(coinChecks);
+          }
         }
       } else {
         items.registerMistake();
@@ -884,7 +910,8 @@
     } else if (mode === 'x' && newState === 'x') {
       if (!shouldBeFilled) {
         // A hidden line can already have awarded this cell without displaying a cross.
-        const credited = effectiveAutoX.value && (completedRows.value.has(r) || completedCols.value.has(c));
+        const credited = creditedCells.has(cellIdx) || (effectiveAutoX.value && (completedRows.value.has(r) || completedCols.value.has(c)));
+        creditedCells.add(cellIdx);
         const coinChecks = credited ? [] : awardPuzzleCoins(1);
         if (coinChecks.length > 0) {
           checkLocations(coinChecks);
@@ -1118,6 +1145,7 @@
       steam.disconnect();
       hints.clearData();
       hintMode.value = false;
+      offlineMode.value = false;
       sessionStorage.removeItem('nonogram_hint_mode');
       clearAllPersistence();
 
@@ -1157,20 +1185,21 @@
   const currentSize = computed(() => rows.value === cols.value && gridSizes.includes(rows.value) ? rows.value : 0);
 
   const nextSize = ref(currentSize.value);
-  watch(solved, done => {
+  const puzzleEnded = computed(() => solved.value || gameOver.value);
+  watch(puzzleEnded, done => {
     solvedHidden.value = false;
     if (done) {
       nextSize.value = currentSize.value;
       resetCursor();
     }
   });
-  function nextPuzzle() {
+  function nextPuzzle(afterClear = true) {
     if (!items.archipelagoMode.value && nextSize.value && nextSize.value !== currentSize.value) {
       lockSize.value = true;
       rows.value = cols.value = nextSize.value;
     }
     cursorR.value = cursorC.value = 0;
-    randomize(true);
+    randomize(afterClear);
   }
   let lastPointerX = 0;
   let lastPointerY = 0;
@@ -1188,7 +1217,7 @@
     if (event instanceof KeyboardEvent && !MODIFIER_KEYS.has(event.key)) {
       lastInput.value = 'desktop';
     }
-    if (!(event instanceof KeyboardEvent) || !solved.value || event.repeat) return;
+    if (!(event instanceof KeyboardEvent) || !puzzleEnded.value || event.repeat) return;
     if (!event.ctrlKey && !event.metaKey && !event.altKey && !panel.value && boardEnabled() && event.code === 'KeyH' && !document.activeElement?.matches('input, textarea, select, [contenteditable]')) {
       event.preventDefault();
       solvedHidden.value = !solvedHidden.value;
@@ -1213,7 +1242,7 @@
   const rewardIndex = ref(0);
   const selectedReward = computed(() => rewards[rewardIndex.value]!);
 
-  // Only rewind editable marks. Correct cells, spent lives and sent checks stay final.
+  // Only rewind editable marks. Confirmed correct cells, spent lives and sent checks stay final.
   type Edit = { r: number; c: number; before: Mark; after: Mark };
   const undo: Edit[] = [];
   const redo: Edit[] = [];
@@ -1239,6 +1268,7 @@
   watch(solution, () => {
     resetCursor();
     undo.length = redo.length = 0;
+    creditedCells.clear();
     panel.value = null;
     solvedHidden.value = false;
   });
@@ -1275,19 +1305,12 @@
       }
       return;
     }
-    if (solved.value) {
-      if (pressed(a)) nextPuzzle();
+    if (puzzleEnded.value) {
+      if (pressed(a)) nextPuzzle(solved.value);
       else if (pressed(b) || pressed(GAMEPAD_BUTTON.Y)) solvedHidden.value = true;
       else if (dc && !items.archipelagoMode.value) {
         const sizes = currentSize.value ? gridSizes : [0, ...gridSizes];
         nextSize.value = sizes[(sizes.indexOf(nextSize.value) + dc + sizes.length) % sizes.length]!;
-      }
-      return;
-    }
-    if (gameOver.value) {
-      if (pressed(a)) {
-        cursorR.value = cursorC.value = 0;
-        randomize();
       }
       return;
     }
@@ -1330,7 +1353,7 @@
     handleInput(input);
   }, resetCursor);
   let overGrid = false;
-  const keyboard = usePuzzleKeyboard(boardEnabled, handleInput, () => counted.clear(), () => overGrid);
+  const keyboard = usePuzzleKeyboard(boardEnabled, handleInput, () => counted.clear());
   watch([solution, panel], keyboard.reset);
 
   function mouseCursor(r: number, c: number) {
@@ -1364,7 +1387,7 @@
     const list: { key: MobileTab; label: string }[] = [
       { key: 'puzzle', label: t('tabs.puzzle') },
       { key: 'archipelago', label: t('tabs.archipelago') },
-      { key: 'shop', label: hintMode.value ? t('hintMode.shop') : t('tabs.shop') },
+      { key: 'shop', label: t('tabs.game') },
     ];
     if (items.archipelagoMode.value) list.push({ key: 'goals', label: t('tabs.checks') });
     list.push({ key: 'chat', label: t('tabs.log') });
@@ -1383,6 +1406,7 @@
   // simulator stays reachable before/without a connection).
   const debugTabVisible = computed(() => !hintMode.value && (items.debugMode.value || status.value !== 'connected'));
   watch(hintMode, enabled => {
+    if (enabled) offlineMode.value = false;
     if (enabled && items.archipelagoMode.value) items.disableArchipelagoMode();
     if (enabled) sessionStorage.setItem('nonogram_hint_mode', 'true');
     else sessionStorage.removeItem('nonogram_hint_mode');
@@ -1480,18 +1504,23 @@
 
   /** Keep rows & cols equal */
   const lockSize = ref(rows.value === cols.value);
+  const showPuzzleOptions = ref(false);
 
-  function chooseGridSize(event: Event) {
-    const select = event.target as HTMLSelectElement;
-    select.blur();
-    const size = Number(select.value);
-    select.value = String(rows.value === cols.value ? rows.value : 0);
+  function selectGridSize(size: number) {
     if (items.archipelagoMode.value || (rows.value === size && cols.value === size)) return;
     const inProgress = !solved.value && !gameOver.value && player.value.some(row => row.some(cell => cell !== 'empty'));
     if (inProgress && !window.confirm(t('settings.confirmGridSize'))) return;
     lockSize.value = true;
     rows.value = cols.value = size;
     randomize();
+  }
+
+  function chooseGridSize(event: Event) {
+    const select = event.target as HTMLSelectElement;
+    select.blur();
+    const size = Number(select.value);
+    select.value = String(rows.value === cols.value ? rows.value : 0);
+    selectGridSize(size);
   }
 
   // Computed values for the inputs to ensure proper reactivity
@@ -1629,14 +1658,17 @@
   function recomputeCompletedLines() {
     const cr = new Set<number>();
     const cc = new Set<number>();
+    creditedCells.clear();
     let anyNonTrivial = false;
     for (let r = 0; r < rows.value; r++) {
       let complete = true;
       let hasFills = false;
       for (let c = 0; c < cols.value; c++) {
         const should = solution.value[r]?.[c] === 1;
+        const mark = player.value[r]?.[c];
         if (should) hasFills = true;
-        if (should !== (player.value[r]?.[c] === 'fill')) { complete = false; break; }
+        if ((should && mark === 'fill') || (!should && mark === 'x')) creditedCells.add(r * cols.value + c);
+        if (should !== (mark === 'fill')) { complete = false; }
       }
       if (complete) { cr.add(r); if (hasFills) anyNonTrivial = true; }
     }
@@ -1855,21 +1887,20 @@
           <dt>{{ $t('controlsPanel.fillKeys') }}</dt><dd>{{ $t('controlsPanel.fill') }}</dd>
           <dt>{{ $t('controlsPanel.crossKeys') }}</dt><dd>{{ $t('controlsPanel.cross') }}</dd>
           <dt>{{ $t('controlsPanel.markKeys') }}</dt><dd>{{ $t('controlsPanel.markDiamond') }}</dd>
-          <dt>{{ $t('controlsPanel.eraseKeys') }}</dt><dd>{{ $t('controlsPanel.erase') }}</dd>
+          <dt>{{ $t('controlsPanel.eraseKeys') }}</dt><dd>{{ $t('controlsPanel.eraseMarks') }}</dd>
           <dt>Q</dt><dd>{{ $t('controlsPanel.toggleBlueClues') }}</dd>
-          <dt>{{ $t('controlsPanel.countKeyHold') }}</dt><dd>{{ $t('controlsPanel.countWithKeys') }}</dd>
-          <dt>{{ $t('controlsPanel.countMouseHold') }}</dt><dd>{{ $t('controlsPanel.countWithMouse') }}</dd>
-          <dt>1 / Shift + 1</dt><dd>{{ $t('controlsPanel.undoRedoEdits') }}</dd>
+          <dt>{{ $t('controlsPanel.countKeyHold') }}</dt><dd>{{ $t('controlsPanel.countCells') }}</dd>
+          <dt>1 / Shift + 1</dt><dd>{{ $t('controlsPanel.undoRedoMarks') }}</dd>
           <dt>F1 / Esc</dt><dd>{{ $t('controlsPanel.helpPause') }}</dd>
         </dl>
         <h3 v-if="padConnected" class="font-bold">{{ $t('controlsPanel.controllerHelp') }}</h3>
         <dl v-if="padConnected" class="grid grid-cols-2 gap-y-2">
           <dt>{{ $t('controlsPanel.dpadStick') }}</dt><dd>{{ $t('controlsPanel.moveCursor') }}</dd>
           <dt>A / B</dt><dd>{{ $t('controlsPanel.fillCross') }}</dd>
-          <dt>{{ switchPad ? 'X / Y' : 'Y / X' }}</dt><dd>{{ $t('controlsPanel.markErase') }}</dd>
+          <dt>{{ switchPad ? 'X / Y' : 'Y / X' }}</dt><dd>{{ $t('controlsPanel.markEraseMarks') }}</dd>
           <dt>L / LB</dt><dd>{{ $t('controlsPanel.toggleBlueClues') }}</dd>
           <dt>{{ $t('controlsPanel.holdR') }}</dt><dd>{{ $t('controlsPanel.countCells') }}</dd>
-          <dt>{{ $t('controlsPanel.triggersOrStick') }}</dt><dd>{{ $t('controlsPanel.undoRedoEdits') }}</dd>
+          <dt>{{ $t('controlsPanel.triggersOrStick') }}</dt><dd>{{ $t('controlsPanel.undoRedoMarks') }}</dd>
           <dt>{{ $t('controlsPanel.rightStickClick') }}</dt><dd>{{ $t('controlsPanel.help') }}</dd>
           <dt>{{ $t('controlsPanel.menuButtons') }}</dt><dd>{{ $t('controlsPanel.pauseAndHints') }}</dd>
         </dl>
@@ -1956,42 +1987,45 @@
         <!-- LEFT: board -->
         <div class="glass-card relative flex flex-col h-full p-2 sm:p-3 animate-fade-in">
           <!-- Status bar: Lives, Coins-->
-          <div class="flex flex-wrap items-center justify-between gap-2 mb-1 pb-1 border-b border-neutral-700/50">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-1 pb-2 border-b border-neutral-700/50">
             <div class="flex flex-wrap items-center gap-3 sm:gap-6">
-              <div class="hidden sm:flex items-center gap-2">
-                <span class="text-sm text-neutral-400">Nonopelagram</span>
+              <div class="hidden sm:flex items-center">
+                <h1 class="text-base sm:text-lg leading-none font-bold tracking-tight text-neutral-100">{{ $t('app.title') }}</h1>
               </div>
               <!-- Lives Display -->
-              <div class="flex items-center gap-1 sm:gap-2">
-                <span class="text-xs sm:text-sm text-neutral-400">{{ $t('status.lives') }}</span>
-                <div class="flex items-center gap-0.5">
+              <div class="flex items-center gap-1.5">
+                <span class="text-xs sm:text-sm leading-none text-neutral-400">{{ $t('status.lives') }}</span>
+                <div class="flex items-center gap-0.5 leading-none">
                   <span
                     v-for="i in items.maxLives.value"
                     :key="i"
-                    class="text-base sm:text-lg"
+                    class="text-base sm:text-lg leading-none"
                     :class="i <= items.currentLives.value ? 'text-red-400' : 'text-neutral-600'"
                   >
                     ♥
                   </span>
-                  <span v-if="items.unlimitedLives.value" class="text-xs text-neutral-500 ml-1">(∞)</span>
+                  <span v-if="items.unlimitedLives.value" class="text-xs leading-none text-neutral-500 ml-1">(∞)</span>
                   <span
                     v-if="items.archipelagoMode.value && items.zeldaHeartMode.value && !items.unlimitedLives.value && items.maxLives.value < 10"
-                    class="text-xs text-rose-300/80 ml-1"
+                    class="text-xs leading-none text-rose-300/80 ml-1"
                     :title="$t('board.quartersToHeart')"
                   >{{ items.heartQuarters.value }}/4&#9829;</span>
                 </div>
               </div>
-              <span v-if="hintMode" class="text-sm font-bold text-amber-300">{{ hintConnected ? $t('hintMode.pts', { n: hints.wallet.points }) : $t('hintMode.title') }}</span>
-              <div v-else class="flex items-center gap-1 sm:gap-2">
-                <span class="text-xs sm:text-sm text-neutral-400">{{ $t('status.coins') }}</span>
-                <span class="text-base sm:text-lg font-bold text-amber-400">🪙 {{ items.coins.value }}<span v-if="items.archipelagoMode.value && !items.unlimitedCoins.value" class="text-2xs font-normal text-amber-400/60"> / {{ items.coinCap.value }}</span></span>
-                <span v-if="items.unlimitedCoins.value" class="text-xs text-neutral-500">(∞)</span>
+              <span v-if="hintMode" class="text-sm leading-none font-bold text-amber-300">{{ hintConnected ? $t('hintMode.pts', { n: hints.wallet.points }) : $t('hintMode.title') }}</span>
+              <div v-else class="flex items-center gap-1.5">
+                <span class="text-xs sm:text-sm leading-none text-neutral-400">{{ $t('status.coins') }}</span>
+                <span class="inline-flex items-center gap-1 text-base sm:text-lg leading-none font-bold text-amber-400">
+                  <span>🪙</span>
+                  <span>{{ items.coins.value }}<span v-if="items.archipelagoMode.value && !items.unlimitedCoins.value" class="text-2xs font-normal text-amber-400/60"> / {{ items.coinCap.value }}</span></span>
+                </span>
+                <span v-if="items.unlimitedCoins.value" class="text-xs leading-none text-neutral-500">(∞)</span>
               </div>
               <!-- Power-ups: click an icon to use it directly -->
-              <div v-if="!hintMode" class="hidden lg:flex items-center gap-1 sm:gap-2">
-                <span class="text-xs sm:text-sm text-neutral-400">{{ $t('status.powerups') }}</span>
+              <div v-if="!hintMode" class="hidden lg:flex items-center gap-1.5">
+                <span class="text-xs sm:text-sm leading-none text-neutral-400">{{ $t('status.powerups') }}</span>
                 <button
-                  class="flex items-center gap-1 px-2 py-1 rounded text-base sm:text-lg transition-colors"
+                  class="flex items-center gap-1 px-2 py-1 rounded text-base leading-none transition-colors"
                   :class="
                     items.randomCellSolves.value > 0
                       ? 'bg-cyan-500/20 text-cyan-300 hover:bg-cyan-500/30'
@@ -2003,7 +2037,7 @@
                   :aria-label="$t('aria.useRandomSolve')"
                 >
                   <span>🎯</span>
-                  <span class="text-sm font-bold">{{ items.randomCellSolves.value }}</span>
+                  <span class="text-sm leading-none font-bold">{{ items.randomCellSolves.value }}</span>
                 </button>
               </div>
             </div>
@@ -2076,34 +2110,44 @@
               </div>
               <div class="flex flex-wrap items-center gap-2 text-sm">
                 <select v-model.number="nextSize" :aria-label="$t('controlsPanel.nextPuzzleSize')" :disabled="items.archipelagoMode.value"
-                  class="rounded border border-neutral-600 bg-neutral-800 px-2 py-2" @change="($event.target as HTMLSelectElement).blur()">
+                  class="min-w-[5.25rem] tabular-nums rounded border border-neutral-600 bg-neutral-800 px-2 py-2" @change="($event.target as HTMLSelectElement).blur()">
                   <option v-if="!currentSize" :value="0">{{ rows }}×{{ cols }}</option>
                   <option v-for="size in gridSizes" :key="size" :value="size">{{ size }}×{{ size }}</option>
                 </select>
-                <button type="button" class="btn-primary grow" @click="nextPuzzle">{{ $t('controls.nextPuzzle') }}</button>
+                <button type="button" class="btn-primary grow" @click="nextPuzzle(true)">{{ $t('controls.nextPuzzle') }}</button>
                 <button type="button" class="btn-secondary" @click="solvedHidden = true">{{ $t('controlsPanel.hide') }}</button>
               </div>
             </div>
           </div>
 
-          <!-- Game Over Message -->
+          <!-- Game Over overlay (matches Puzzle Solved dialog so the board never shifts) -->
           <div
-            v-if="gameOver && !solved"
-            class="mb-4 sm:mb-6 p-3 sm:p-4 rounded-sm border border-red-500/40 bg-red-500/10 text-red-200 animate-slide-up"
+            v-if="gameOver && !solved && !solvedHidden"
+            role="dialog"
+            :aria-label="$t('modal.gameOverTitle')"
+            class="gameover-menu absolute z-30 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[94%] max-w-sm max-h-[90%] overflow-auto rounded-xl border border-neutral-600 bg-neutral-900 p-4 shadow-2xl"
           >
-            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <div class="flex items-center gap-3">
+            <div class="flex flex-col gap-4">
+              <div class="flex items-start gap-3">
                 <span class="text-xl sm:text-2xl">💔</span>
                 <div>
                   <div class="font-semibold text-sm sm:text-base">{{ $t('modal.gameOverTitle') }}</div>
                   <div v-if="items.archipelagoMode.value && items.flawlessChecks.value" class="mt-1 flex items-center gap-1.5 text-xs sm:text-sm text-amber-300">
                     <span>&#11088;</span>
-                    <span>{{ $t('flawless.streakReset') }} <span class="text-red-300/70">({{ $t('flawless.total', { n: items.flawlessTotal.value }) }})</span></span>
+                    <span>{{ $t('flawless.streakReset') }} <span class="text-neutral-400">({{ $t('flawless.total', { n: items.flawlessTotal.value }) }})</span></span>
                   </div>
-                  <div class="text-xs sm:text-sm text-red-300/80">{{ $t('modal.gameOverBody') }}</div>
+                  <div class="text-xs sm:text-sm text-neutral-300">{{ $t('modal.gameOverBody') }}</div>
                 </div>
               </div>
-              <button type="button" class="btn-primary text-sm w-full sm:w-auto" @click="randomize()">{{ $t('controls.newPuzzle') }}</button>
+              <div class="flex flex-wrap items-center gap-2 text-sm">
+                <select v-model.number="nextSize" :aria-label="$t('controlsPanel.nextPuzzleSize')" :disabled="items.archipelagoMode.value"
+                  class="min-w-[5.25rem] tabular-nums rounded border border-neutral-600 bg-neutral-800 px-2 py-2" @change="($event.target as HTMLSelectElement).blur()">
+                  <option v-if="!currentSize" :value="0">{{ rows }}×{{ cols }}</option>
+                  <option v-for="size in gridSizes" :key="size" :value="size">{{ size }}×{{ size }}</option>
+                </select>
+                <button type="button" class="btn-primary grow" @click="nextPuzzle(false)">{{ $t('controls.newPuzzle') }}</button>
+                <button type="button" class="btn-secondary" @click="solvedHidden = true">{{ $t('controlsPanel.hide') }}</button>
+              </div>
             </div>
           </div>
 
@@ -2130,10 +2174,11 @@
                   :mobile-cell-mode="mobileCellMode"
                   :counted="counted"
                   :navigation="navigation"
-                  :cursor-row="!solved && (touchControls || cursorActive) ? cursorR : -1"
-                  :cursor-col="!solved && (touchControls || cursorActive) ? cursorC : -1"
+                  :cursor-row="!puzzleEnded && (touchControls || cursorActive) ? cursorR : -1"
+                  :cursor-col="!puzzleEnded && (touchControls || cursorActive) ? cursorC : -1"
                   :style="theme.boardStyle.value"
-                  :highlight-lines="highlightLines && !solved"
+                  :highlight-lines="highlightLines && !puzzleEnded"
+                  :full-guides="theme.fullGuides.value"
                   :available-width="width"
                   :available-height="height"
                   :disabled="gameOver && !solved"
@@ -2214,32 +2259,48 @@
               </div>
             </div>
           </div>
-          <!-- Adaptive control prompts bar -->
-          <div v-if="!solvedHidden" class="puzzle-prompts order-last shrink-0 mt-2 flex flex-wrap justify-end items-center gap-x-3 gap-y-1 text-2xs text-neutral-300">
-            <template v-if="solved && !touchControls">
+          <!-- Adaptive control prompts bar (always 2 balanced lines on desktop to prevent board resizing) -->
+          <div class="puzzle-prompts order-last shrink-0 mt-2 flex flex-col items-end justify-center gap-1 text-2xs text-neutral-300" :class="{ 'invisible pointer-events-none': solvedHidden }" :aria-hidden="solvedHidden || undefined">
+            <div v-if="puzzleEnded && !touchControls" class="flex flex-wrap justify-end items-center gap-x-3 gap-y-1">
               <span v-if="!items.archipelagoMode.value"><kbd>← →</kbd> {{ $t('controlsPanel.size') }}</span>
-              <span><kbd>{{ usingPad ? 'A' : 'Enter' }}</kbd> {{ $t('controls.nextPuzzle') }}</span>
+              <span><kbd>{{ usingPad ? 'A' : 'Enter' }}</kbd> {{ solved ? $t('controls.nextPuzzle') : $t('controls.newPuzzle') }}</span>
               <span><kbd>{{ usingPad ? 'B' : 'H' }}</kbd> {{ $t('controlsPanel.hide') }}</span>
-            </template>
-            <span v-else-if="gameOver && !touchControls"><kbd>{{ usingPad ? 'A' : 'Enter' }}</kbd> {{ $t('controls.newPuzzle') }}</span>
+              <button type="button" class="font-semibold text-cyan-300" @click="panel = 'help'"><kbd>{{ usingPad ? $t('controlsPanel.rightStickClick') : 'F1' }}</kbd> {{ $t('controlsPanel.help') }}</button>
+            </div>
             <template v-else-if="usingPad">
-              <span><kbd>{{ $t('controlsPanel.dpadStickShort') }}</kbd> {{ $t('controlsPanel.move') }}</span><span><kbd>A</kbd> {{ $t('controlsPanel.fill') }}</span><span><kbd>B</kbd> {{ $t('controlsPanel.cross') }}</span>
-              <span><kbd>{{ switchPad ? 'X' : 'Y' }}</kbd> {{ $t('controlsPanel.mark') }}</span><span><kbd>{{ switchPad ? 'Y' : 'X' }}</kbd> {{ $t('controlsPanel.erase') }}</span>
-              <span :class="{ 'text-sky-400': navigation }"><kbd>{{ switchPad ? 'L' : 'LB' }}</kbd> {{ $t('controlsPanel.navigation') }}</span>
-              <span><kbd>{{ switchPad ? 'R' : 'RB' }}</kbd> {{ $t('controlsPanel.count') }}</span><span><kbd>{{ $t('controlsPanel.triggers') }}</kbd> {{ $t('controlsPanel.undoRedo') }}</span><span><kbd>{{ $t('controlsPanel.menu') }}</kbd> {{ $t('controlsPanel.pause') }}</span>
+              <div class="flex flex-wrap justify-end items-center gap-x-3 gap-y-1">
+                <span><kbd>A</kbd> {{ $t('controlsPanel.fill') }}</span>
+                <span><kbd>B</kbd> {{ $t('controlsPanel.cross') }}</span>
+                <span><kbd>{{ switchPad ? 'X' : 'Y' }}</kbd> {{ $t('controlsPanel.mark') }}</span>
+                <span><kbd>{{ switchPad ? 'R' : 'RB' }}</kbd> {{ $t('controlsPanel.count') }}</span>
+              </div>
+              <div class="flex flex-wrap justify-end items-center gap-x-3 gap-y-1">
+                <span><kbd>{{ $t('controlsPanel.dpadStickShort') }}</kbd> {{ $t('controlsPanel.move') }}</span>
+                <span :class="{ 'text-sky-400': navigation }"><kbd>{{ switchPad ? 'L' : 'LB' }}</kbd> {{ $t('controlsPanel.navigation') }}</span>
+                <span><kbd>{{ $t('controlsPanel.menu') }}</kbd> {{ $t('controlsPanel.pause') }}</span>
+                <button type="button" class="font-semibold text-cyan-300" @click="panel = 'help'"><kbd>{{ $t('controlsPanel.rightStickClick') }}</kbd> {{ $t('controlsPanel.help') }}</button>
+              </div>
             </template>
             <template v-else-if="!touchControls">
-              <span><kbd>WASD / ↑↓←→</kbd> {{ $t('controlsPanel.move') }}</span>
-              <span><kbd>{{ $t('controlsPanel.leftClickFill') }}</kbd> {{ $t('controlsPanel.fill') }}</span>
-              <span><kbd>{{ $t('controlsPanel.rightClickCross') }}</kbd> {{ $t('controlsPanel.cross') }}</span>
-              <span><kbd>{{ $t('controlsPanel.middleClickMark') }}</kbd> {{ $t('controlsPanel.mark') }}</span>
-              <span><kbd>{{ $t('controlsPanel.shiftClick') }}</kbd> {{ $t('controlsPanel.erase') }}</span><span :class="{ 'text-sky-400': navigation }"><kbd>Q</kbd> {{ $t('controlsPanel.navigation') }}</span>
-              <span><kbd>{{ $t('controlsPanel.countPromptKeys') }}</kbd> {{ $t('controlsPanel.count') }}</span><span><kbd>1 / Shift + 1</kbd> {{ $t('controlsPanel.undoRedo') }}</span><span><kbd>Esc</kbd> {{ $t('controlsPanel.pause') }}</span>
+              <div class="flex flex-wrap justify-end items-center gap-x-3 gap-y-1">
+                <span><kbd>{{ $t('controlsPanel.leftClickFill') }}</kbd> {{ $t('controlsPanel.fill') }}</span>
+                <span><kbd>{{ $t('controlsPanel.rightClickCross') }}</kbd> {{ $t('controlsPanel.cross') }}</span>
+                <span><kbd>{{ $t('controlsPanel.middleClickMark') }}</kbd> {{ $t('controlsPanel.mark') }}</span>
+                <span><kbd>{{ $t('controlsPanel.countPromptKeys') }}</kbd> {{ $t('controlsPanel.count') }}</span>
+              </div>
+              <div class="flex flex-wrap justify-end items-center gap-x-3 gap-y-1">
+                <span><kbd>WASD / ↑↓←→</kbd> {{ $t('controlsPanel.move') }}</span>
+                <span :class="{ 'text-sky-400': navigation }"><kbd>Q</kbd> {{ $t('controlsPanel.navigation') }}</span>
+                <span><kbd>Esc</kbd> {{ $t('controlsPanel.pause') }}</span>
+                <button type="button" class="font-semibold text-cyan-300" @click="panel = 'help'"><kbd>F1</kbd> {{ $t('controlsPanel.help') }}</button>
+              </div>
             </template>
-            <button type="button" class="font-semibold text-cyan-300" @click="panel = 'help'"><kbd v-if="!touchControls">{{ usingPad ? $t('controlsPanel.rightStickClick') : 'F1' }}</kbd> {{ $t('controlsPanel.help') }}</button>
+            <div v-else class="flex justify-end items-center">
+              <button type="button" class="font-semibold text-cyan-300" @click="panel = 'help'">{{ $t('controlsPanel.help') }}</button>
+            </div>
           </div>
           <!-- Mobile touch controls: directional pad + mode + power-up (below the grid) -->
-          <div v-if="touchControls && !solved" class="lg:hidden shrink-0 mt-2 flex flex-col items-center gap-3 select-none">
+          <div v-if="touchControls && !puzzleEnded" class="lg:hidden shrink-0 mt-2 flex flex-col items-center gap-3 select-none">
             <div class="flex items-center justify-center gap-6">
             <!-- Directional pad: arrows move the cursor (wraps around edges) -->
             <div class="grid grid-cols-3 grid-rows-3 gap-1" style="width: 150px; height: 150px">
@@ -2302,27 +2363,15 @@
       >
         <!-- TOP AREA: Shop column + open tab side by side; height fills above the log strip -->
         <div v-show="showShopArea || showTabsArea" class="flex flex-col lg:flex-row min-h-0 flex-1 overflow-hidden">
-          <!-- MIDDLE COLUMN: Shop (always open on desktop; a tab page on mobile) -->
+          <!-- MIDDLE COLUMN: Game (Grid Size + Shop; always open on desktop; a tab page on mobile) -->
           <div
             v-show="showShopArea"
             class="w-full lg:w-[300px] shrink-0 lg:border-r border-neutral-700/50 bg-neutral-900/95 overflow-y-auto p-4"
             :style="shopStyle"
           >
-          <!-- Hint Mode shop -->
-          <section v-if="hintMode" class="space-y-3">
-            <h2 class="font-semibold text-neutral-100">{{ $t('hintMode.shop') }}</h2>
-            <p v-if="hintConnected" class="text-lg font-semibold text-amber-300">{{ $t('hintMode.hintPoints', { n: hints.wallet.points }) }}</p>
-            <p v-else class="text-sm text-neutral-300">{{ $t('hintMode.connectPrompt') }}</p>
-            <button v-for="reward in rewards" :key="reward.name" class="btn-secondary w-full flex items-center justify-between gap-2 text-left text-sm disabled:opacity-60"
-              :disabled="!hintConnected || hints.busy || hints.wallet.points < reward.cost" @click="hints.redeem(reward)">
-              <span>{{ $t(`hintMode.rewards.${reward.filter}`) }}</span><span class="whitespace-nowrap text-amber-300">{{ $t('hintMode.pts', { n: reward.cost }) }}</span>
-            </button>
-            <p v-if="hintConnected" role="status" class="text-sm text-accent-200 break-words">{{ hints.message }}</p>
-            <p class="text-xs text-neutral-400">{{ $t('hintMode.footerNote') }}</p>
-          </section>
-          <template v-else>
-          <!-- Mobile-only sticky coin balance: on the shop tab the board status bar (which shows coins) is hidden -->
+          <!-- Mobile-only sticky coin balance: on the game tab the board status bar (which shows coins) is hidden -->
           <div
+            v-if="!hintMode"
             v-show="isMobile"
             class="sticky top-0 z-10 -mx-4 px-4 py-2 flex items-center gap-2 bg-neutral-900/95 backdrop-blur border-b border-neutral-700/50"
           >
@@ -2330,16 +2379,167 @@
             <span class="text-base font-bold text-amber-400">🪙 {{ items.coins.value }}<span v-if="items.archipelagoMode.value && !items.unlimitedCoins.value" class="text-2xs font-normal text-amber-400/60"> / {{ items.coinCap.value }}</span></span>
             <span v-if="items.unlimitedCoins.value" class="text-xs text-neutral-500">(∞)</span>
           </div>
-          <div class="space-y-6" :class="{ 'pt-3': isMobile }">
-            <div class="flex items-center gap-3">
-              <div>
-                <h2 class="font-semibold text-neutral-100">{{ $t('tabs.shop') }}</h2>
-                <p class="text-xs text-neutral-400">{{ $t('shop.subtitle') }}</p>
-              </div>
-            </div>
 
-            <!-- Shop -->
-            <section class="space-y-3">
+          <div class="space-y-6" :class="{ 'pt-3': isMobile && !hintMode }">
+            <!-- Puzzles: Grid Size, Hint Mode points table, and Puzzle Generation -->
+            <section class="space-y-4">
+              <h2 class="font-semibold text-neutral-100">{{ $t('game.puzzles') }}</h2>
+
+              <div class="space-y-4 bg-neutral-800/30 rounded-sm p-3" :class="{ 'opacity-60': items.archipelagoMode.value }">
+                <div v-if="items.archipelagoMode.value" class="text-xs text-amber-300/70">
+                  ⚠️ Dimensions are controlled by Archipelago difficulty
+                </div>
+
+                <!-- Grid size preset dropdown + custom options toggle -->
+                <div class="flex items-center justify-between gap-2">
+                  <label for="grid-size" class="text-xs font-medium text-neutral-300">{{ $t('hintMode.gridSize') }}</label>
+                  <div class="flex items-center gap-1.5">
+                    <select
+                      id="grid-size"
+                      class="min-w-[5.25rem] rounded border border-neutral-600 bg-neutral-900 px-2 py-1 text-sm tabular-nums"
+                      :disabled="items.archipelagoMode.value"
+                      :value="rows === cols && gridSizes.includes(rows) ? rows : 0"
+                      @change="chooseGridSize"
+                    >
+                      <option v-if="rows !== cols || !gridSizes.includes(rows)" :value="0" disabled>{{ rows }}×{{ cols }}</option>
+                      <option v-for="size in gridSizes" :key="size" :value="size">{{ size }}×{{ size }}</option>
+                    </select>
+                    <button
+                      type="button"
+                      class="btn-secondary px-2 py-1 text-xs flex items-center gap-1"
+                      :aria-expanded="showPuzzleOptions"
+                      @click="showPuzzleOptions = !showPuzzleOptions"
+                    >
+                      <span>{{ $t('game.options') }}</span>
+                      <span class="text-2xs">{{ showPuzzleOptions ? '▴' : '▾' }}</span>
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Hint Mode points table by grid size (always visible in Hint Mode) -->
+                <table v-if="hintMode" class="w-full text-center text-xs tabular-nums border-t border-neutral-700/50 pt-2">
+                  <thead class="text-neutral-400">
+                    <tr>
+                      <th scope="col" class="py-1 text-left font-medium">{{ $t('hintMode.gridSize') }}</th>
+                      <th scope="col" class="py-1 font-medium">{{ $t('hintMode.points') }}</th>
+                      <th scope="col" class="py-1 text-right font-medium">{{ $t('hintMode.flawless') }}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="size in gridSizes"
+                      :key="size"
+                      class="border-t border-neutral-700/30 transition-colors"
+                      :class="[
+                        rows === size && cols === size ? 'bg-sky-400/15 font-semibold text-neutral-100' : 'text-neutral-300 hover:bg-neutral-700/30',
+                        !items.archipelagoMode.value ? 'cursor-pointer' : '',
+                      ]"
+                      @click="!items.archipelagoMode.value && selectGridSize(size)"
+                    >
+                      <td class="py-1 px-1 text-left">{{ size }}×{{ size }}</td>
+                      <td class="py-1">{{ puzzlePoints(size * size, false) }}</td>
+                      <td class="py-1 px-1 text-right text-amber-300">{{ puzzlePoints(size * size, true) }}</td>
+                    </tr>
+                    <tr v-if="!currentSize" class="border-t border-neutral-700/30 bg-sky-400/15 font-semibold text-neutral-100">
+                      <td class="py-1 px-1 text-left">{{ rows }}×{{ cols }}</td>
+                      <td class="py-1">{{ puzzlePoints(rows * cols, false) }}</td>
+                      <td class="py-1 px-1 text-right text-amber-300">{{ puzzlePoints(rows * cols, true) }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+
+                <!-- Collapsible custom puzzle options -->
+                <div v-if="showPuzzleOptions" class="space-y-3 border-t border-neutral-700/50 pt-3">
+                  <div class="grid grid-cols-2 gap-3">
+                    <div class="space-y-1">
+                      <label for="rows" class="block text-xs font-medium text-neutral-300">{{ $t('settings.rows') }}</label>
+                      <input
+                        id="rows"
+                        type="number"
+                        min="5"
+                        max="50"
+                        class="input-field text-sm"
+                        v-model.number="rowsInput"
+                        :disabled="items.archipelagoMode.value"
+                      />
+                    </div>
+                    <div class="space-y-1">
+                      <label for="cols" class="block text-xs font-medium text-neutral-300">{{ $t('settings.columns') }}</label>
+                      <input
+                        id="cols"
+                        type="number"
+                        min="5"
+                        max="50"
+                        class="input-field text-sm"
+                        v-model.number="colsInput"
+                        :disabled="lockSize || items.archipelagoMode.value"
+                      />
+                    </div>
+                  </div>
+
+                  <label class="flex items-center gap-2 group" :class="items.archipelagoMode.value ? 'cursor-not-allowed' : 'cursor-pointer'">
+                    <input type="checkbox" v-model="lockSize" :disabled="items.archipelagoMode.value" class="checkbox-field" />
+                    <span class="text-xs text-neutral-200 group-hover:text-white transition-colors">{{ $t('settings.lockAspect') }}</span>
+                  </label>
+
+                  <div v-if="!(hintMode && forceUniqueSolution && rows === cols && gridSizes.includes(rows))" class="space-y-2 border-t border-neutral-700/50 pt-3">
+                    <div class="flex items-center justify-between">
+                      <label for="fill-rate" class="text-xs font-medium text-neutral-300">{{ $t('settings.fillDensity') }}</label>
+                      <span class="px-2 py-0.5 bg-neutral-600/30 text-neutral-300 rounded-md text-xs font-medium tabular-nums">
+                        {{ Math.round(fillRate * 100) }}%
+                      </span>
+                    </div>
+                    <input
+                      id="fill-rate"
+                      type="range"
+                      min="0.2"
+                      max="0.7"
+                      step="0.01"
+                      v-model.number="fillRate"
+                      :disabled="items.archipelagoMode.value"
+                      class="slider w-full"
+                    />
+                    <div class="flex justify-between text-2xs text-neutral-500">
+                      <span>{{ $t('settings.sparse') }}</span>
+                      <span>{{ $t('settings.dense') }}</span>
+                    </div>
+                  </div>
+
+                  <label class="flex items-center gap-2 group cursor-pointer border-t border-neutral-700/50 pt-3">
+                    <input type="checkbox" v-model="forceUniqueSolution" class="checkbox-field" />
+                    <span class="text-xs text-neutral-200 group-hover:text-white transition-colors">{{ $t('settings.uniqueSolution') }}</span>
+                    <span class="text-2xs uppercase font-semibold tracking-wide px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">{{ $t('settings.betaBadge') }}</span>
+                  </label>
+                </div>
+
+                <button type="button" class="btn-primary w-full text-sm" @click="randomize()">{{ $t('controls.generate') }}</button>
+              </div>
+            </section>
+
+            <!-- Hint Mode shop -->
+            <section v-if="hintMode" class="space-y-3 border-t border-neutral-700/50 pt-5">
+              <h2 class="font-semibold text-neutral-100">{{ $t('hintMode.shop') }}</h2>
+              <p v-if="hintConnected" class="text-lg font-semibold text-amber-300">{{ $t('hintMode.hintPoints', { n: hints.wallet.points }) }}</p>
+              <p v-else class="text-sm text-neutral-300">{{ $t('hintMode.connectPrompt') }}</p>
+              <button v-for="reward in rewards" :key="reward.name" class="btn-secondary w-full flex items-center justify-between gap-2 text-left text-sm disabled:opacity-60"
+                :disabled="!hintConnected || hints.busy || hints.wallet.points < reward.cost" @click="hints.redeem(reward)">
+                <span>{{ $t(`hintMode.rewards.${reward.filter}`) }}</span><span class="whitespace-nowrap text-amber-300">{{ $t('hintMode.pts', { n: reward.cost }) }}</span>
+              </button>
+              <p v-if="hintConnected" role="status" class="text-sm text-accent-200 break-words">{{ hints.message }}</p>
+              <p class="text-xs text-neutral-400">{{ $t('hintMode.footerNote') }}</p>
+            </section>
+
+            <!-- Regular / Archipelago Shop -->
+            <div v-else class="space-y-4 border-t border-neutral-700/50 pt-5">
+              <div class="flex items-center gap-3">
+                <div>
+                  <h2 class="font-semibold text-neutral-100">{{ $t('tabs.shop') }}</h2>
+                  <p class="text-xs text-neutral-400">{{ $t('shop.subtitle') }}</p>
+                </div>
+              </div>
+
+              <!-- Shop -->
+              <section class="space-y-3">
               <div class="bg-neutral-800/30 rounded-sm p-4 space-y-3">
                 <!-- Random Cell Solve -->
                 <button
@@ -2530,11 +2730,11 @@
                 </button>
               </div>
             </section>
+            </div>
           </div>
-          </template>
         </div>
 
-          <!-- Resize handle: shop / open-tab width (desktop only) -->
+          <!-- Resize handle: game / open-tab width (desktop only) -->
           <div
             class="hidden lg:block shrink-0 w-1.5 cursor-col-resize bg-neutral-700/40 hover:bg-cyan-500/60 transition-colors touch-none"
             @pointerdown="startResize('shop', $event)"
@@ -2598,29 +2798,6 @@
                 <div class="flex items-center gap-2 text-amber-300 text-sm">
                   <span>🔒</span>
                   <span>{{ $t('settings.apLockedNote') }}</span>
-                </div>
-              </div>
-
-              <!-- Mode Toggle -->
-              <div v-if="!hintMode" class="bg-neutral-800/30 rounded-sm p-4">
-                <div class="flex items-center justify-between">
-                  <div>
-                    <div class="text-sm font-medium text-neutral-200">{{ $t('settings.apMode') }}</div>
-                    <div class="text-xs text-neutral-400">{{ $t('settings.apModeDesc') }}</div>
-                  </div>
-                  <button
-                    class="px-3 py-1.5 rounded text-xs font-medium transition-colors disabled:opacity-50"
-                    :class="
-                      items.archipelagoMode.value
-                        ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
-                        : 'bg-neutral-600/30 text-neutral-300 hover:bg-neutral-600/50'
-                    "
-                    :disabled="hintMode || status === 'connected'"
-                    :title="status === 'connected' ? $t('settings.apModeLockedTitle') : ''"
-                    @click="items.archipelagoMode.value ? items.disableArchipelagoMode() : items.enableArchipelagoMode()"
-                  >
-                    {{ items.archipelagoMode.value ? $t('common.disable') : $t('common.enable') }}
-                  </button>
                 </div>
               </div>
 
@@ -2770,91 +2947,7 @@
                       <input type="checkbox" v-model="dragPainting" class="checkbox-field" />
                       <span class="text-sm text-neutral-200 group-hover:text-white transition-colors flex items-center gap-2">{{ $t('controls.clickDrag') }}</span>
                     </label>
-
-                    <label class="flex items-center gap-3 cursor-pointer group">
-                      <input type="checkbox" v-model="highlightLines" class="checkbox-field" />
-                      <span class="text-sm text-neutral-200 group-hover:text-white transition-colors flex items-center gap-2">{{ $t('settings.highlightLines') }}</span>
-                    </label>
                   </div>
-                </section>
-                <!-- Puzzle Dimensions -->
-                <section class="space-y-4">
-                  <h3 class="section-heading">{{ $t('settings.puzzleDimensions') }}</h3>
-                  <div class="space-y-4 bg-neutral-800/30 rounded-sm p-4" :class="{ 'opacity-60': items.archipelagoMode.value }">
-                    <div v-if="items.archipelagoMode.value" class="text-xs text-amber-300/70 mb-2">
-                      ⚠️ Dimensions are controlled by Archipelago difficulty
-                    </div>
-                    <div class="grid grid-cols-2 gap-4">
-                      <div class="space-y-2">
-                        <label for="rows" class="block text-xs font-medium text-neutral-300">{{ $t('settings.rows') }}</label>
-                        <input
-                          id="rows"
-                          type="number"
-                          min="5"
-                          max="50"
-                          class="input-field"
-                          v-model.number="rowsInput"
-                          :disabled="items.archipelagoMode.value"
-                        />
-                      </div>
-                      <div class="space-y-2">
-                        <label for="cols" class="block text-xs font-medium text-neutral-300">{{ $t('settings.columns') }}</label>
-                        <input
-                          id="cols"
-                          type="number"
-                          min="5"
-                          max="50"
-                          class="input-field"
-                          v-model.number="colsInput"
-                          :disabled="lockSize || items.archipelagoMode.value"
-                        />
-                      </div>
-                    </div>
-
-                    <label class="flex items-center gap-3 group" :class="items.archipelagoMode.value ? 'cursor-not-allowed' : 'cursor-pointer'">
-                      <input type="checkbox" v-model="lockSize" :disabled="items.archipelagoMode.value" class="checkbox-field" />
-                      <span class="text-sm text-neutral-200 group-hover:text-white transition-colors">{{ $t('settings.lockAspect') }}</span>
-                    </label>
-                  </div>
-                </section>
-                <!-- Puzzle Generation -->
-                <section class="space-y-4">
-                  <h3 class="section-heading">{{ $t('settings.puzzleGeneration') }}</h3>
-                  <div class="space-y-4 bg-neutral-800/30 rounded-sm p-4" :class="{ 'opacity-60': items.archipelagoMode.value }">
-                    <div v-if="items.archipelagoMode.value" class="text-xs text-amber-300/70 mb-2">⚠️ Fill density is controlled by Archipelago</div>
-                    <div v-if="!(hintMode && forceUniqueSolution && rows === cols && gridSizes.includes(rows))" class="space-y-3">
-                      <div class="flex items-center justify-between">
-                        <label for="fill-rate" class="text-xs font-medium text-neutral-300">{{ $t('settings.fillDensity') }}</label>
-                        <div class="flex items-center gap-2">
-                          <span class="px-2 py-1 bg-neutral-600/30 text-neutral-300 rounded-md text-xs font-medium">
-                            {{ Math.round(fillRate * 100) }}%
-                          </span>
-                        </div>
-                      </div>
-                      <input
-                        id="fill-rate"
-                        type="range"
-                        min="0.2"
-                        max="0.7"
-                        step="0.01"
-                        v-model.number="fillRate"
-                        :disabled="items.archipelagoMode.value"
-                        class="slider w-full"
-                      />
-                      <div class="flex justify-between text-2xs text-neutral-500">
-                        <span>{{ $t('settings.sparse') }}</span>
-                        <span>{{ $t('settings.dense') }}</span>
-                      </div>
-                    </div>
-
-                    <button type="button" class="btn-primary w-full" @click="randomize()">{{ $t('controls.generate') }}</button>
-                  </div>
-
-                  <label class="flex items-center gap-3 group cursor-pointer">
-                    <input type="checkbox" v-model="forceUniqueSolution" class="checkbox-field" />
-                    <span class="text-sm text-neutral-200 group-hover:text-white transition-colors">{{ $t('settings.uniqueSolution') }}</span>
-                    <span class="text-2xs uppercase font-semibold tracking-wide px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">{{ $t('settings.betaBadge') }}</span>
-                  </label>
                 </section>
                 <!-- Game Actions -->
                 <section class="space-y-4">
@@ -2879,46 +2972,36 @@
             </div>
 
             <!-- ARCHIPELAGO -->
-            <div v-else-if="isTabVisible('archipelago')" class="space-y-6">
-              <div class="flex items-center gap-3">
-                <div>
-                  <h2 class="font-semibold text-neutral-100">{{ $t('ap.connectionTitle') }}</h2>
-                  <p class="text-xs text-neutral-400">{{ hintMode ? $t('hintMode.subtitle') : $t('ap.connectSubtitle') }}</p>
-                </div>
+            <div v-else-if="isTabVisible('archipelago')" class="space-y-4">
+              <div class="flex items-center justify-between gap-2">
+                <h2 class="text-lg leading-none font-semibold text-neutral-100">{{ $t('ap.connectionTitle') }}</h2>
+                <button
+                  type="button"
+                  class="shrink-0 px-2.5 py-1.5 rounded text-xs font-medium border transition-colors"
+                  :class="[
+                    offlineMode
+                      ? 'border-amber-400/60 bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                      : 'border-neutral-600 bg-neutral-800/60 text-neutral-200 hover:bg-neutral-700/60',
+                    { 'invisible pointer-events-none': hintMode || connection === 'connected' || connection === 'connecting' },
+                  ]"
+                  :aria-hidden="hintMode || connection === 'connected' || connection === 'connecting' || undefined"
+                  :tabindex="hintMode || connection === 'connected' || connection === 'connecting' ? -1 : undefined"
+                  :aria-pressed="offlineMode"
+                  @click="toggleOfflineMode()"
+                >
+                  {{ $t('settings.apMode') }}
+                </button>
               </div>
 
-              <div class="bg-neutral-800/30 rounded-sm p-4 space-y-4">
-                <table class="w-full text-center text-sm tabular-nums">
-                  <thead class="text-xs text-neutral-300">
-                    <tr>
-                      <th scope="col" class="text-left font-medium"><label for="grid-size">{{ $t('hintMode.gridSize') }}</label></th>
-                      <th v-if="hintMode" scope="col" class="font-medium">{{ $t('hintMode.points') }}</th>
-                      <th v-if="hintMode" scope="col" class="font-medium">{{ $t('hintMode.flawless') }}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td class="pt-1 text-left">
-                        <select id="grid-size" class="rounded border border-neutral-600 bg-neutral-900 px-2 py-1"
-                          :disabled="items.archipelagoMode.value" :value="rows === cols ? rows : 0"
-                          @change="chooseGridSize">
-                          <option v-if="rows !== cols || !gridSizes.includes(rows)" :value="rows === cols ? rows : 0" disabled>{{ rows }}×{{ cols }}</option>
-                          <option v-for="size in gridSizes" :key="size" :value="size">{{ size }}×{{ size }}</option>
-                        </select>
-                      </td>
-                      <td v-if="hintMode" class="pt-1">{{ puzzlePoints(rows * cols, false) }}</td>
-                      <td v-if="hintMode" class="pt-1 font-semibold text-amber-300">{{ puzzlePoints(rows * cols, true) }}</td>
-                    </tr>
-                  </tbody>
-                </table>
+              <div v-if="offlineMode" class="bg-neutral-800/30 rounded-sm p-4 text-sm text-neutral-200">
+                {{ $t('ap.offlineModeActive') }}
+              </div>
+
+              <div v-else class="bg-neutral-800/30 rounded-sm p-4 space-y-4">
                 <label class="flex items-center gap-2 text-sm font-semibold text-neutral-100">
                   <input v-model="hintMode" type="checkbox" class="checkbox-field" :disabled="connection === 'connected' || connection === 'connecting'" />
                   {{ $t('hintMode.title') }}
                 </label>
-                <p v-if="hintMode" class="text-xs text-neutral-300">
-                  {{ $t('hintMode.description') }}
-                </p>
-                <p v-else class="text-xs text-neutral-400">{{ $t('ap.enterDetails') }}</p>
 
                 <p v-if="hintConnected" class="text-sm text-neutral-300">{{ hints.playerName }}</p>
                 <fieldset v-else :disabled="connection === 'connecting' || connection === 'connected'" class="space-y-3 min-w-0">
@@ -2943,9 +3026,8 @@
                     </label>
                   </div>
                   <div class="flex items-center gap-3 pt-2">
-                    <input type="checkbox" v-model="useSecureConnection" class="checkbox-field" id="secure-connection" />
-                    <label for="secure-connection" class="text-xs text-neutral-300 cursor-pointer">{{ $t('ap.useSecure') }}<span class="text-neutral-500 text-2xs ml-1">{{ $t('ap.localServersHint') }}</span>
-                    </label>
+                    <input type="checkbox" v-model="localConnection" class="checkbox-field" id="local-connection" />
+                    <label for="local-connection" class="text-xs text-neutral-300 cursor-pointer">{{ $t('ap.localConnection') }}</label>
                   </div>
                 </fieldset>
 

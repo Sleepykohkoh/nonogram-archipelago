@@ -34,7 +34,7 @@
         class="rounded border px-2 py-2 flex gap-1.5 items-center"
         :class="theme.active.value === name ? 'border-sky-300 bg-sky-400/10' : 'border-neutral-600'"
         :aria-pressed="theme.active.value === name"
-        @click="theme.setTheme(name as ThemeId)"
+        @click="theme.setTheme(name as ThemeId); ($event.currentTarget as HTMLElement).blur()"
       >
         <span class="flex shrink-0 rounded-sm overflow-hidden border border-neutral-600" aria-hidden="true">
           <span
@@ -60,6 +60,7 @@
         :cursor-row="1"
         :cursor-col="2"
         :highlight-lines="guides"
+        :full-guides="theme.fullGuides.value"
         :grey-completed-hints="true"
         :counted="new Map([[5, 1], [6, 2], [7, 3]])"
       />
@@ -67,6 +68,10 @@
     <label class="flex items-center gap-2">
       <input v-model="guides" type="checkbox" class="checkbox-field" />
       {{ $t('theme.guides') }}
+    </label>
+    <label class="flex items-center gap-2" :class="{ 'opacity-50': !guides }">
+      <input v-model="theme.fullGuides.value" type="checkbox" class="checkbox-field" :disabled="!guides" />
+      {{ $t('theme.fullGuides') }}
     </label>
     <label class="flex gap-2 items-center">
       {{ $t('theme.strength') }}

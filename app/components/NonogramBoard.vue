@@ -25,6 +25,7 @@
     navigation?: boolean; // Highlight clue lines that have a logically forced move
     cursorCol?: number;
     highlightLines?: boolean; // Highlight active row/column + clues (cursor and mouse hover)
+    fullGuides?: boolean; // Extend guide strips across the grid cells (classic crosshair) instead of stopping at clues
     availableWidth?: number; // Container width from ScrollableGrid for auto-fit sizing
     availableHeight?: number; // Container height from ScrollableGrid for auto-fit sizing
     disabled?: boolean; // Disable interactions when puzzle is failed or completed
@@ -187,14 +188,14 @@
     const cs = cellSize.value;
     const cx = g.left - root.left + Math.max(0, xCol.value) * cs;
     const cy = g.top - root.top + Math.max(0, xRow.value) * cs;
-    // Stop cursor guides at the grid edge. Mouse hover still spans the whole board.
-    const height = cursorGuides.value ? g.top - root.top : root.height;
-    const width = cursorGuides.value ? g.left - root.left : root.width;
+    // By default, guides stop at the clue gutter edge; optional fullGuides extends them across cells.
+    const height = props.fullGuides ? root.height : g.top - root.top;
+    const width = props.fullGuides ? root.width : g.left - root.left;
     xhairV.value = { left: `${cx}px`, top: '0px', width: `${cs}px`, height: `${height}px` };
     xhairH.value = { left: '0px', top: `${cy}px`, width: `${width}px`, height: `${cs}px` };
   }
   watch(
-    [xRow, xCol, layout, xhairOn, cursorGuides, rowDepth, colDepth, () => props.rows, () => props.cols],
+    [xRow, xCol, layout, xhairOn, cursorGuides, () => props.fullGuides, rowDepth, colDepth, () => props.rows, () => props.cols],
     () => void nextTick(measureXhair),
     { immediate: true },
   );
@@ -306,7 +307,7 @@
   <div
     ref="rootEl"
     class="select-none relative board-surface"
-    :class="{ 'cursor-guides': cursorGuides }"
+    :class="{ 'cursor-guides': !fullGuides }"
     :style="{
       '--clue-font': layout.font + 'px',
       '--cell': `${cellSize}px`,
@@ -496,9 +497,11 @@
               :key="idx"
               class="relative flex items-center justify-center transition active:scale-[0.98]"
               :class="{
+                'count-cell': counted?.has(idx - 1),
                 'count-start': counted?.get(idx - 1) === 1,
                 'board-cursor':
-                  cursorRow === Math.floor((idx - 1) / cols) && cursorCol === (idx - 1) % cols,
+                  (cursorRow === Math.floor((idx - 1) / cols) && cursorCol === (idx - 1) % cols) ||
+                  ((highlightLines ?? true) && hoverRow === Math.floor((idx - 1) / cols) && hoverCol === (idx - 1) % cols),
               }"
               :style="{
                 backgroundColor: (() => {
@@ -600,6 +603,13 @@
   border-radius: 28%;
   transform: rotate(45deg);
 }
+.count-cell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--board-count) 22%, transparent);
+}
 .count-start,
 .board-cursor {
   position: relative;
@@ -628,7 +638,7 @@
   font-weight: 700;
 }
 .cursor-guides .xhair-clue {
-  text-shadow: 0 1px 3px var(--board-empty);
+  text-shadow: var(--board-clue-shadow, 0 1px 3px var(--board-empty));
 }
 .cursor-guides .xhair-strip {
   background: color-mix(in srgb, var(--board-cursor) 65%, var(--board-guide));

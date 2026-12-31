@@ -21,6 +21,7 @@ let shared:
       storedId: Ref<string>;
       edits: Ref<Record<string, Partial<ThemePalette>>>;
       strength: Ref<number>;
+      fullGuides: Ref<boolean>;
     }
   | undefined;
 
@@ -35,13 +36,14 @@ function getSharedState() {
     }
     const edits = useConfigRef<Record<string, Partial<ThemePalette>>>('board_colors', {}, 'nonogram_board_colors');
     const strength = useConfigRef<number>('board_guide_strength', DEFAULT_GUIDE_STRENGTH, 'nonogram_board_guide_strength');
-    shared = { storedId, edits, strength };
+    const fullGuides = useConfigRef<boolean>('board_full_guides', false);
+    shared = { storedId, edits, strength, fullGuides };
   }
   return shared;
 }
 
 export function useTheme() {
-  const { storedId, edits, strength } = getSharedState();
+  const { storedId, edits, strength, fullGuides } = getSharedState();
 
   const active = computed<ThemeId>(() =>
     storedId.value in themes ? (storedId.value as ThemeId) : defaultThemeId,
@@ -73,10 +75,13 @@ export function useTheme() {
 
   const boardStyle = computed(() => {
     const c = colors.value;
-    const countLightness = [1, 3, 5].reduce(
-      (sum, i, j) => sum + parseInt(c.count.slice(i, i + 2), 16) * [0.299, 0.587, 0.114][j]!,
-      0,
-    );
+    const lightness = (hex: string) =>
+      [1, 3, 5].reduce(
+        (sum, i, j) => sum + parseInt(hex.slice(i, i + 2), 16) * [0.299, 0.587, 0.114][j]!,
+        0,
+      );
+    const countLightness = lightness(c.count);
+    const isLightBg = lightness(c.empty) > 145;
     return {
       '--board-empty': c.empty,
       '--board-cursor': c.cursor,
@@ -84,6 +89,7 @@ export function useTheme() {
       '--board-navigation': c.navigation,
       '--board-count': c.count,
       '--board-count-text': countLightness > 145 ? '#000' : '#fff',
+      '--board-clue-shadow': isLightBg ? 'none' : `0 1px 3px ${c.empty}`,
       '--board-guide': `color-mix(in srgb, ${c.guide} ${strength.value}%, transparent)`,
       '--color-grid-cell-filled': c.fill,
       '--color-grid-line-thin': c.grid,
@@ -114,6 +120,7 @@ export function useTheme() {
     active,
     colors,
     strength,
+    fullGuides,
     boardStyle,
     uiVars,
     setTheme,
