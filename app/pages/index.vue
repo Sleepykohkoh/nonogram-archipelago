@@ -2,6 +2,7 @@
   declare const __APP_VERSION__: string;
   const appVersion = __APP_VERSION__;
 
+  import type { PuzzleInput } from '~/composables/useGamepad';
   import type { Mark } from '~/utils/nonogram';
   import NonogramBoard from '~/components/NonogramBoard.vue';
   import ThemePicker from '~/components/ThemePicker.vue';
@@ -746,7 +747,7 @@
     // Check result after change
     const newState = player.value[r]?.[c];
 
-    if (padConnected.value && currentState && newState && currentState !== newState) {
+    if (currentState && newState && currentState !== newState) {
       redo.length = 0;
       if (newState !== (shouldBeFilled ? 'fill' : 'x')) {
         undo.push({ r, c, before: currentState, after: newState });
@@ -1043,7 +1044,7 @@
 
   // Mobile navigation drawer (replaces the cramped horizontal tab bar).
   const mobileMenuOpen = ref(false);
-  const padActive = ref(false);
+  const cursorActive = ref(false);
   const counted = reactive(new Map<number, number>());
   const navigation = ref(false);
   const switchPad = ref(false);
@@ -1069,66 +1070,95 @@
       return;
     }
   }
-  function resetPad() {
-    padActive.value = false;
+  function resetCursor() {
+    cursorActive.value = false;
     counted.clear();
   }
   watch(solution, () => {
-    resetPad();
+    resetCursor();
     undo.length = redo.length = 0;
     panel.value = null;
   });
-  function countCell() {
-    const cell = cursorR.value * cols.value + cursorC.value;
+  function countCell(r = cursorR.value, c = cursorC.value) {
+    const cell = r * cols.value + c;
     if (!counted.has(cell)) counted.set(cell, counted.size + 1);
   }
 
-  const padConnected = useGamepad(
-    () => isClientReady.value && !mobileMenuOpen.value && (!isMobile.value || activeMobileTab.value === 'puzzle'),
-    ({ dr, dc, pressed, held, switchLayout }) => {
-      padActive.value = true;
-      switchPad.value = switchLayout;
-      const a = switchLayout ? 1 : 0;
-      const b = switchLayout ? 0 : 1;
-      if (!held(5)) counted.clear();
-      if (pressed(11) || pressed(9) || pressed(8)) {
-        counted.clear();
-        panel.value = panel.value ? null : pressed(11) ? 'help' : 'pause';
-        return;
+  function boardEnabled() {
+    return isClientReady.value && !mobileMenuOpen.value && (!isMobile.value || activeMobileTab.value === 'puzzle');
+  }
+  function handleInput({ dr, dc, pressed, held, switchLayout }: PuzzleInput) {
+    cursorActive.value = true;
+    const a = switchLayout ? 1 : 0;
+    const b = switchLayout ? 0 : 1;
+    if (!held(5)) counted.clear();
+    if (pressed(11) || pressed(9) || pressed(8)) {
+      counted.clear();
+      panel.value = panel.value ? null : pressed(11) ? 'help' : 'pause';
+      return;
+    }
+    if (panel.value) {
+      if (pressed(b)) panel.value = null;
+      else if (panel.value === 'pause' && hintConnected.value) {
+        if (pressed(a)) void hints.redeem(selectedReward.value);
+        else rewardIndex.value = (rewardIndex.value + (dc || dr) + rewards.length) % rewards.length;
       }
-      if (panel.value) {
-        if (pressed(b)) panel.value = null;
-        else if (panel.value === 'pause' && hintConnected.value) {
-          if (pressed(a)) void hints.redeem(selectedReward.value);
-          else rewardIndex.value = (rewardIndex.value + (dc || dr) + rewards.length) % rewards.length;
-        }
-        return;
+      return;
+    }
+    if (solved.value || gameOver.value) {
+      if (pressed(a)) {
+        cursorR.value = cursorC.value = 0;
+        randomize(solved.value);
       }
-      if (solved.value || gameOver.value) {
-        if (pressed(a)) {
-          cursorR.value = cursorC.value = 0;
-          randomize(solved.value);
-        }
-        return;
+      return;
+    }
+    if (pressed(4)) navigation.value = !navigation.value;
+    if (held(5)) countCell();
+    if (dr || dc) moveCursor(dr, dc);
+    if (held(5)) {
+      countCell();
+      return;
+    }
+    if (pressed(6) || pressed(7)) return rewind(pressed(6));
+    const actions = [[a, 'fill'], [b, 'x'], [3, 'maybe'], [2, 'erase']] as const;
+    for (const [key, mode] of actions) {
+      const paint = (dr || dc) && effectiveDragPainting.value && held(key);
+      if (!pressed(key) && (!paint || player.value[cursorR.value]?.[cursorC.value] === mode)) continue;
+      handleCellChange(cursorR.value, cursorC.value, mode);
+      break;
+    }
+  }
+  const padConnected = useGamepad(boardEnabled, input => {
+    switchPad.value = input.switchLayout;
+    handleInput(input);
+  }, resetCursor);
+  let overGrid = false;
+  const keyboard = usePuzzleKeyboard(boardEnabled, handleInput, () => counted.clear(), () => overGrid);
+  watch([solution, panel], keyboard.reset);
+
+  function mouseCursor(r: number, c: number) {
+    if (panel.value || !boardEnabled()) return;
+    const measuring = keyboard.mouseCount() && !solved.value && !gameOver.value;
+    if (measuring && overGrid) {
+      // Fast pointer motion can skip cells. Include them in the measured span.
+      const fromR = cursorR.value;
+      const fromC = cursorC.value;
+      const steps = Math.max(Math.abs(r - fromR), Math.abs(c - fromC));
+      for (let i = 0; i < steps; i++) {
+        countCell(Math.round(fromR + (r - fromR) * i / steps), Math.round(fromC + (c - fromC) * i / steps));
       }
-      if (pressed(4)) navigation.value = !navigation.value;
-      if (held(5)) countCell();
-      if (dr || dc) moveCursor(dr, dc);
-      if (held(5)) {
-        countCell();
-        return;
-      }
-      if (pressed(6) || pressed(7)) return rewind(pressed(6));
-      const actions = [[a, 'fill'], [b, 'x'], [3, 'maybe'], [2, 'erase']] as const;
-      for (const [key, mode] of actions) {
-        const paint = (dr || dc) && effectiveDragPainting.value && held(key);
-        if (!pressed(key) && (!paint || player.value[cursorR.value]?.[cursorC.value] === mode)) continue;
-        handleCellChange(cursorR.value, cursorC.value, mode);
-        break;
-      }
-    },
-    resetPad,
-  );
+    }
+    overGrid = true;
+    cursorR.value = r;
+    cursorC.value = c;
+    cursorActive.value = measuring;
+    if (measuring) countCell(r, c);
+  }
+
+  function mouseCell(r: number, c: number, mode: 'fill' | 'x' | 'maybe' | 'erase') {
+    if (keyboard.mouseCount() || counted.size) return;
+    handleCellChange(r, c, mode);
+  }
   watch(padConnected, connected => {
     if (!connected) {
       panel.value = null;
@@ -1556,28 +1586,43 @@
     </div>
   </div>
 
-  <div v-if="panel" role="dialog" aria-modal="true" aria-label="Controller menu"
+  <div v-if="panel" role="dialog" aria-modal="true" aria-label="Puzzle menu"
     class="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4" @click.self="panel = null">
-    <div class="w-full max-w-sm space-y-4 rounded-lg border border-neutral-700 bg-neutral-900 p-5 text-sm text-neutral-200">
-      <h2 class="text-lg font-bold">{{ panel === 'help' ? 'Controller help' : 'Puzzle paused' }}</h2>
-      <dl v-if="panel === 'help'" class="grid grid-cols-2 gap-y-2">
-        <dt>D-pad / left stick</dt><dd>Move cursor</dd>
-        <dt>A / B</dt><dd>Fill / cross</dd>
-        <dt>{{ switchPad ? 'X / Y' : 'Y / X' }}</dt><dd>Mark ? / erase</dd>
-        <dt>L / LB</dt><dd>Toggle blue clues</dd>
-        <dt>Hold R / RB</dt><dd>Count cells</dd>
-        <dt>Triggers or right stick</dt><dd>Undo / redo edits</dd>
-        <dt>Menu / + / −</dt><dd>Pause and hints</dd>
-      </dl>
+    <div class="w-full max-w-md max-h-[90vh] overflow-auto space-y-4 rounded-lg border border-neutral-700 bg-neutral-900 p-5 text-sm text-neutral-200">
+      <h2 class="text-lg font-bold">{{ panel === 'help' ? 'Controls' : 'Puzzle paused' }}</h2>
+      <div v-if="panel === 'help'" class="space-y-4">
+        <dl class="grid grid-cols-2 gap-y-2">
+          <dt>WASD / arrows</dt><dd>Move cursor</dd>
+          <dt>C / Enter / left click</dt><dd>Fill</dd>
+          <dt>F / ] / right click</dt><dd>Cross</dd>
+          <dt>R / [ / middle click</dt><dd>Mark ?</dd>
+          <dt>Shift + click</dt><dd>Erase</dd>
+          <dt>Q</dt><dd>Toggle blue clues</dd>
+          <dt>Hold E + move</dt><dd>Count with keys</dd>
+          <dt>Hold C + move mouse</dt><dd>Count with mouse</dd>
+          <dt>1 / Shift + 1</dt><dd>Undo / redo edits</dd>
+          <dt>F1 / Esc</dt><dd>Help / pause</dd>
+        </dl>
+        <h3 v-if="padConnected" class="font-bold">Controller help</h3>
+        <dl v-if="padConnected" class="grid grid-cols-2 gap-y-2">
+          <dt>D-pad / left stick</dt><dd>Move cursor</dd>
+          <dt>A / B</dt><dd>Fill / cross</dd>
+          <dt>{{ switchPad ? 'X / Y' : 'Y / X' }}</dt><dd>Mark ? / erase</dd>
+          <dt>L / LB</dt><dd>Toggle blue clues</dd>
+          <dt>Hold R / RB</dt><dd>Count cells</dd>
+          <dt>Triggers or right stick</dt><dd>Undo / redo edits</dd>
+          <dt>Menu / + / −</dt><dd>Pause and hints</dd>
+        </dl>
+      </div>
       <template v-else-if="hintConnected">
         <p class="font-semibold text-amber-300">{{ hints.wallet.points }} hint points</p>
         <p>← {{ selectedReward.name }} · {{ selectedReward.cost }} pts →</p>
         <button class="btn-primary w-full disabled:opacity-50" :disabled="hints.busy || hints.wallet.points < selectedReward.cost"
-          @click="hints.redeem(selectedReward)">A · Redeem hint</button>
+          @click="hints.redeem(selectedReward)">{{ padConnected ? 'A' : 'Enter' }} · Redeem hint</button>
         <p role="status">{{ hints.message }}</p>
       </template>
       <p v-else>Archipelago stays connected while the puzzle is paused.</p>
-      <button type="button" class="btn-secondary w-full" @click="panel = null">B · Resume</button>
+      <button type="button" class="btn-secondary w-full" @click="panel = null">{{ padConnected ? 'B' : 'Esc' }} · Resume</button>
     </div>
   </div>
   <div v-show="!isLoading" :inert="!!panel" class="h-screen bg-neutral-950 text-neutral-100 flex flex-col overflow-hidden">
@@ -1826,12 +1871,14 @@
                   :mobile-cell-mode="mobileCellMode"
                   :counted="counted"
                   :navigation="navigation"
-                  :cursor-row="isMobile || padActive ? cursorR : -1"
-                  :cursor-col="isMobile || padActive ? cursorC : -1"
+                  :cursor-row="isMobile || cursorActive ? cursorR : -1"
+                  :cursor-col="isMobile || cursorActive ? cursorC : -1"
                   :highlight-lines="highlightLines"
                   :reserved-bottom="controlsReserve"
                   :disabled="gameOver && !solved"
-                  @cell="handleCellChange"
+                  @hover="mouseCursor"
+                  @leave="overGrid = false"
+                  @cell="mouseCell"
                 />
                 <div v-else class="flex items-center justify-center" style="width: 300px; height: 300px">
                   <p class="text-neutral-400">{{ $t('board.loading') }}</p>
@@ -2899,7 +2946,9 @@
               <span :class="statusMeta.text" class="font-semibold">{{ hintConnected ? hints.wallet.points + ' pts' : statusMeta.label }}</span>
             </div>
             <div class="text-xs text-white/70 hidden lg:block">
-              Left click: fill &nbsp;&nbsp;•&nbsp;&nbsp; Right click: X &nbsp;&nbsp;•&nbsp;&nbsp; Shift+click or click again: erase
+              <span v-if="counted.size" class="text-cyan-300 font-semibold">{{ counted.size }} cells</span>
+              <span v-else>Hold E + arrows or C + mouse to count</span>
+              <button class="ml-3 underline" @click="panel = 'help'">F1 Controls</button>
             </div>
             <div>
               <button

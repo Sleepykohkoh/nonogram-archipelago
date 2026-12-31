@@ -1,6 +1,6 @@
 import { onMounted, onBeforeUnmount, ref } from 'vue';
 
-type Input = {
+export type PuzzleInput = {
   switchLayout: boolean;
   dr: number;
   dc: number;
@@ -10,7 +10,7 @@ type Input = {
 
 // Standard Gamepad API layout. Sample button states rather than retaining the
 // browser's Gamepad object, which may be updated in place between frames.
-export function useGamepad(enabled: () => boolean, handle: (input: Input) => void, reset: () => void) {
+export function useGamepad(enabled: () => boolean, handle: (input: PuzzleInput) => void, reset: () => void) {
   const connected = ref(false);
   let frame = 0;
   let previous: boolean[] = [];

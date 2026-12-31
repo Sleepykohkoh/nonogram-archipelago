@@ -2,6 +2,22 @@
 
 A web-based Nonogram (Picross) puzzle game with [Archipelago](https://archipelago.gg/) multiworld randomizer integration.
 
+## Keyboard and mouse
+
+| Action | Keyboard | Mouse |
+| --- | --- | --- |
+| Move | WASD or arrows | Hover |
+| Fill | Tap C or press Enter | Left click |
+| Cross | F or ] | Right click |
+| Mark ? | R or [ | Middle click |
+| Erase | Repeat an editable mark | Shift + click |
+| Count | Hold E and move | Hold C and move over the grid |
+| Toggle blue clues | Q | |
+| Undo / redo editable marks | 1 / Shift + 1 | |
+| Help / pause | F1 / Esc | |
+
+Counting starts at 1, includes skipped cells on fast mouse moves, and counts each visited cell once. Release to clear the overlay. Holding C over one cell for 220 ms starts counting even without movement. Use Enter for an immediate fill. In the pause menu use arrows and Enter to select and redeem a hint. Shortcuts are inactive while typing in form fields.
+
 ## Controller support
 
 Focus the game, press a button on a standard browser gamepad and release it to activate the controls. Use the web form to connect to Archipelago. Puzzle controls pause when typing or when the window loses focus.

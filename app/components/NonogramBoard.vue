@@ -30,6 +30,8 @@
   }>();
 
   const emit = defineEmits<{
+    (e: 'hover', r: number, c: number): void;
+    (e: 'leave'): void;
     (e: 'cell', r: number, c: number, mode: 'fill' | 'x' | 'erase' | 'maybe'): void;
   }>();
 
@@ -158,7 +160,8 @@
     if (props.disabled) return;
 
     const now = Date.now();
-    const mobile = window.innerWidth < 1024;
+    const mouse = e.type === 'pointerdown' && (e as PointerEvent).pointerType !== 'touch';
+    const mobile = window.innerWidth < 1024 && !mouse;
     if (mobile && e.type === 'pointerdown') {
       // On mobile, ignore pointerdown entirely (handle only touchstart)
       return;
@@ -176,6 +179,11 @@
       return;
     }
     e.preventDefault();
+
+    if (mouse) {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      emit('hover', r, c);
+    }
 
     // On mobile, use the toggle for mode
     let mode: 'fill' | 'x' | 'erase' | 'maybe';
@@ -225,14 +233,15 @@
 
   // Track the hovered cell from the grid container rather than per-cell listeners: one handler
   // instead of rows*cols of them, which matters on a 50x50 board.
-  function onGridMouseMove(e: MouseEvent) {
-    if (!hoverCapable.value) return;
+  function onGridMouseMove(e: PointerEvent) {
+    if (e.pointerType === 'touch' || (!hoverCapable.value && e.pointerType !== 'mouse')) return;
     const grid = gridRef.value;
     if (!grid) return;
     const rect = grid.getBoundingClientRect();
     const r = Math.floor((e.clientY - rect.top) / cellSize.value);
     const c = Math.floor((e.clientX - rect.left) / cellSize.value);
     const inside = r >= 0 && r < props.rows && c >= 0 && c < props.cols;
+    if (inside) emit('hover', r, c);
     hoverRow.value = inside ? r : -1;
     hoverCol.value = inside ? c : -1;
   }
@@ -585,8 +594,9 @@
               gridTemplateRows: `repeat(${rows}, ${cellSize}px)`,
             }"
             @contextmenu.prevent
-            @mousemove="onGridMouseMove"
-            @mouseleave="onGridMouseLeave"
+            @pointermove="onGridMouseMove"
+            @pointerleave="onGridMouseLeave(); $emit('leave')"
+            @auxclick.prevent
             @touchmove="onTouchMove"
             @touchend="onTouchEnd"
             @touchcancel="onTouchEnd"
