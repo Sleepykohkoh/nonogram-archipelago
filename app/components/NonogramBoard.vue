@@ -26,7 +26,8 @@
     navigation?: boolean;
     cursorCol?: number;
     highlightLines?: boolean; // Highlight active row/column + clues (D-pad cursor and mouse hover)
-    reservedBottom?: number; // px reserved below the board (e.g. mobile D-pad) so the grid still fits
+    availableWidth?: number;
+    availableHeight?: number;
     disabled?: boolean; // Disable interactions when puzzle is failed or completed
   }>();
 
@@ -53,47 +54,18 @@
   // Track if component is mounted (client-side)
   const isMounted = ref(false);
 
-  // Reactive window size for responsive sizing - consistent defaults for SSR
-  const windowWidth = ref(520);
-  const windowHeight = ref(800);
   const rootEl = ref<HTMLElement | null>(null);
-  const measuredAvailH = ref(0);
-
-  function updateWindowWidth() {
-    if (typeof window !== 'undefined') {
-      windowWidth.value = window.innerWidth;
-      windowHeight.value = window.innerHeight;
-      measureAvail();
-    }
-  }
-
-  // Measure the real space from the board's top edge to the viewport bottom. Because the board is
-  // top-aligned, this top is stable as the board resizes (no feedback loop), and it naturally
-  // accounts for all chrome above (burger bar + Lives/Coins status bar, even when it wraps).
-  function measureAvail() {
-    if (typeof window === 'undefined' || !rootEl.value) return;
-    const top = rootEl.value.getBoundingClientRect().top;
-    measuredAvailH.value = Math.max(0, window.innerHeight - top - 12);
-    measureXhair();
-  }
 
   // Add global event listeners
   onMounted(() => {
     isMounted.value = true;
     document.addEventListener('pointerup', handleGlobalPointerUp);
-    updateWindowWidth();
-    window.addEventListener('resize', updateWindowWidth);
-    void nextTick(measureAvail);
     void nextTick(measureXhair);
   });
 
   onUnmounted(() => {
     document.removeEventListener('pointerup', handleGlobalPointerUp);
-    window.removeEventListener('resize', updateWindowWidth);
   });
-
-  // Re-measure when the puzzle size changes (layout reflows).
-  watch([() => props.rows, () => props.cols], () => void nextTick(measureAvail));
 
   const colDepth = computed(() => Math.max(1, ...props.colClues.map((c) => c.length)));
   const rowDepth = computed(() => Math.max(1, ...props.rowClues.map((r) => r.length)));
@@ -115,19 +87,12 @@
 
   const xhairOn = computed(() => (props.highlightLines ?? true) && xRow.value >= 0 && xCol.value >= 0);
 
-  // No hard floor: the board always fits the viewport. Cells shrink as needed so the whole grid
-  // (cells + clues, both axes) stays visible without scrolling, whatever the grid size.
   const CELL_FLOOR = 6;
   const cellSize = computed(() => {
     if (props.preview) return 24;
-    const count = Math.max(props.rows, props.cols);
-    const desktop = windowWidth.value >= 1024;
-
-    // Width: safe small constant (no wrap risk). Height: measured from the board top to the
-    // viewport bottom, so the whole grid always fits with no scroll, whatever the grid size.
-    const availW = desktop ? 560 : windowWidth.value - 32;
-    const availH =
-      (measuredAvailH.value > 0 ? measuredAvailH.value : windowHeight.value - 180) - (props.reservedBottom ?? 0);
+    // Reserve the grid padding and the gap between the clues and cells.
+    const availW = (props.availableWidth ?? 0) - 24;
+    const availH = (props.availableHeight ?? 0) - 24;
 
     // Width fit: account for the left row-clue gutter (max of its fixed-min and cell-scaled size).
     const byWidth = Math.min(
@@ -140,8 +105,7 @@
       (availH - 14 * colDepth.value) / props.rows,
     );
 
-    const cap = desktop ? 45 : count <= 10 ? 42 : 34;
-    const ideal = Math.floor(Math.min(byWidth, byHeight, cap));
+    const ideal = Math.floor(Math.min(byWidth, byHeight));
     return Math.max(CELL_FLOOR, ideal);
   });
 
@@ -454,7 +418,7 @@
             <div
               v-for="c in cols"
               :key="`col-${c}-r-${i}`"
-              class="flex items-end justify-center text-[11px] leading-none"
+              class="flex items-end justify-center board-clue leading-none"
               :class="[
                 (() => {
                   const clueArray = colClues[c - 1];
@@ -502,7 +466,7 @@
             <div
               v-for="i in rowDepth"
               :key="`row-${r}-c-${i}`"
-              class="flex items-center justify-end pr-1.5 text-[11px] leading-none"
+              class="flex items-center justify-end pr-1.5 board-clue leading-none"
               :class="[
                 (() => {
                   const clueArray = rowClues[r - 1];
@@ -630,7 +594,7 @@
             >
               <span v-if="counted?.has(idx - 1)"
                 class="cell-count pointer-events-none flex items-center justify-center w-full h-full font-bold tabular-nums"
-                :style="{ fontSize: Math.min(16, cellSize * (counted.size > 99 ? 0.42 : 0.58)) + 'px' }"
+                :style="{ fontSize: Math.min(52, cellSize * (counted.size > 99 ? 0.42 : 0.58)) + 'px' }"
               >{{ counted.get(idx - 1) }}</span>
               <span
                 v-else-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'x' || shouldAutoX(Math.floor((idx - 1) / cols), (idx - 1) % cols)"
@@ -668,8 +632,11 @@
   border-radius: 5px;
   isolation: isolate;
 }
+.board-clue {
+  font-size: clamp(9px, calc(var(--cell) * 0.34), 32px);
+}
 .cell-mark {
-  font-size: clamp(6px, calc(var(--cell) * 0.62), 23px);
+  font-size: clamp(6px, calc(var(--cell) * 0.62), 90px);
   line-height: 1;
 }
 .cell-count {

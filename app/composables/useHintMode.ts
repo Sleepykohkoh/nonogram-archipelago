@@ -10,6 +10,10 @@ export const rewards = [
 type Reward = typeof rewards[number];
 type Wallet = { points: number; solved: string[] };
 
+export function puzzlePoints(cells: number, flawless: boolean) {
+  return Math.round((cells / 5) * (flawless ? 1.25 : 1));
+}
+
 async function requestHint(client: Client, reward: Reward) {
   const self = client.players.self;
   const known = (await self.fetchHints()).map(h => h.item);
@@ -106,8 +110,7 @@ export function useHintMode(log: (text: string, type?: 'info' | 'chat' | 'error'
     const board = grid.map(row => row.join('')).join('/');
     earned.value = 0;
     if (wallet.value.solved.includes(board) || !board.includes('1')) return;
-    const base = grid.length * grid[0]!.length / 5;
-    earned.value = Math.round(base * (mistakes === 0 ? 1.25 : 1));
+    earned.value = puzzlePoints(grid.length * grid[0]!.length, mistakes === 0);
     wallet.value.points += earned.value;
     wallet.value.solved.push(board);
     save();

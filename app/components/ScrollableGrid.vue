@@ -1,11 +1,6 @@
 <script setup lang="ts">
   import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 
-  const props = defineProps<{
-    maxWidth?: string;
-    maxHeight?: string;
-  }>();
-
   const containerRef = ref<HTMLElement | null>(null);
   const contentRef = ref<HTMLElement | null>(null);
 
@@ -178,14 +173,10 @@
     <div
       ref="containerRef"
       class="scrollable-grid-container"
-      :style="{
-        maxWidth: props.maxWidth || 'calc(100vw - 48px)',
-        maxHeight: props.maxHeight || 'calc(100dvh - 160px)',
-      }"
       @scroll="onScroll"
     >
       <div ref="contentRef" class="scrollable-grid-content">
-        <slot />
+        <slot :width="containerWidth" :height="containerHeight" />
       </div>
     </div>
 
@@ -223,13 +214,16 @@
 
 <style scoped>
   .scrollable-grid-wrapper {
-    display: inline-flex;
+    display: flex;
+    height: 100%;
     flex-direction: column;
     gap: 8px;
     position: relative;
   }
 
   .scrollable-grid-container {
+    flex: 1;
+    display: flex;
     overflow: auto;
     /* Hide native scrollbars */
     scrollbar-width: none;
@@ -241,7 +235,9 @@
   }
 
   .scrollable-grid-content {
-    display: inline-block;
+    display: flex;
+    flex: none;
+    margin: auto;
     min-width: max-content;
   }
 

@@ -12,7 +12,7 @@
   import { AP_ITEMS } from '~/composables/useArchipelagoItems';
   import { clearAllPersistence } from '~/composables/usePersistence';
 
-  import { useHintMode, rewards } from '~/composables/useHintMode';
+  import { useHintMode, rewards, puzzlePoints } from '~/composables/useHintMode';
 
   const { t } = useI18n();
   const resumeKey = 'nonogram_ap_resume';
@@ -238,7 +238,6 @@
     checkMobile();
     resizeReady.value = true;
     window.addEventListener('resize', checkMobile);
-    window.addEventListener('resize', measureControls);
 
     // Wait for next tick after mount to ensure hydration is complete
     nextTick(() => {
@@ -246,7 +245,6 @@
       if (restored) recomputeCompletedLines();
       // Baseline the checks already unlocked for the first puzzle of the session
       snapshotChecksBaseline();
-      measureControls();
       // Small delay to ensure styles are fully applied
       setTimeout(() => {
         isClientReady.value = true;
@@ -296,12 +294,9 @@
   // Mobile cell mode toggle: 'fill' or 'x'
   const mobileCellMode = ref<'fill' | 'x' | 'maybe'>('fill');
 
-  // Mobile D-pad cursor (selected cell) + touch-controls height (reserved below the board).
+  // Mobile D-pad cursor (selected cell).
   const cursorR = ref(0);
   const cursorC = ref(0);
-  const controlsEl = ref<HTMLElement | null>(null);
-  const controlsH = ref(0);
-  const controlsReserve = computed(() => (isMobile.value ? controlsH.value + 8 : 0));
   function moveCursor(dr: number, dc: number) {
     // Wrap around: stepping past an edge re-enters from the opposite side.
     const R = Math.max(1, rows.value);
@@ -311,9 +306,6 @@
   }
   function applyCursor() {
     handleCellChange(cursorR.value, cursorC.value, mobileCellMode.value);
-  }
-  function measureControls() {
-    controlsH.value = controlsEl.value?.offsetHeight ?? 0;
   }
   watch([rows, cols], () => {
     cursorR.value = Math.min(cursorR.value, Math.max(0, rows.value - 1));
@@ -1345,6 +1337,13 @@
   const lockSize = ref(rows.value === cols.value);
 
   const gridSizes = [5, 10, 15, 20];
+  function gridLabel(height: number, width: number) {
+    const size = height + ' × ' + width;
+    if (!hintMode.value) return size;
+    const cells = height * width;
+    return size + ' · ' + puzzlePoints(cells, false) + ' pts · ' + puzzlePoints(cells, true) + ' flawless';
+  }
+
   function chooseGridSize(event: Event) {
     const select = event.target as HTMLSelectElement;
     const size = Number(select.value);
@@ -1808,11 +1807,11 @@
     <div class="flex flex-col lg:flex-row flex-1 min-h-0 overflow-hidden">
       <!-- Main content area (grid) - hidden on mobile when not on puzzle tab -->
       <div
-        class="flex-1 px-1.5 sm:px-6 py-1 sm:py-0 min-h-0 overflow-hidden lg:overflow-y-auto"
+        class="flex-1 min-w-0 px-1.5 sm:px-6 py-1 sm:py-0 min-h-0 overflow-auto"
         :class="{ 'hidden lg:block': activeMobileTab !== 'puzzle' }"
       >
         <!-- LEFT: board -->
-        <div class="glass-card p-2 sm:p-3 animate-fade-in overflow-visible">
+        <div class="glass-card flex flex-col h-full p-2 sm:p-3 animate-fade-in">
           <!-- Status bar: Lives, Coins-->
           <div class="flex flex-wrap items-center justify-between gap-2 mb-1 pb-1 border-b border-neutral-700/50">
             <div class="flex flex-wrap items-center gap-3 sm:gap-6">
@@ -1968,10 +1967,10 @@
             </div>
           </div>
 
-          <div class="flex flex-col sm:flex-row gap-2 sm:gap-6 items-center justify-start sm:items-start sm:justify-start">
+          <div class="flex flex-1 min-h-32 flex-col sm:flex-row gap-2 sm:gap-6">
             <!-- Grid - with custom scrollbars on mobile -->
-            <div class="shrink-0 lg:pr-0">
-              <ScrollableGrid max-width="calc(100vw - 16px)" max-height="calc(100dvh - 56px)">
+            <div class="flex-1 min-h-0 min-w-0">
+              <ScrollableGrid v-slot="{ width, height }">
                 <NonogramBoard
                   v-if="isClientReady"
                   :rows="rows"
@@ -1996,7 +1995,8 @@
                   :cursor-col="isMobile || cursorActive ? cursorC : -1"
                   :style="boardColors.style"
                   :highlight-lines="highlightLines"
-                  :reserved-bottom="controlsReserve"
+                  :available-width="width"
+                  :available-height="height"
                   :disabled="gameOver && !solved"
                   @hover="mouseCursor"
                   @leave="overGrid = false"
@@ -2076,7 +2076,7 @@
             </div>
           </div>
           <!-- Mobile touch controls: directional pad + mode + power-up (below the grid) -->
-          <div ref="controlsEl" class="lg:hidden mt-2 flex flex-col items-center gap-3 select-none">
+          <div class="lg:hidden shrink-0 mt-2 flex flex-col items-center gap-3 select-none">
             <div class="flex items-center justify-center gap-6">
             <!-- Directional pad: arrows move the cursor (wraps around edges) -->
             <div class="grid grid-cols-3 grid-rows-3 gap-1" style="width: 150px; height: 150px">
@@ -2709,13 +2709,13 @@
               </div>
 
               <div class="bg-neutral-800/30 rounded-sm p-4 space-y-4">
-                <div class="flex items-center justify-between gap-2 text-sm">
+                <div class="flex flex-col gap-1 text-sm">
                   <label for="grid-size">Grid size</label>
                   <select id="grid-size" class="rounded border border-neutral-600 bg-neutral-900 px-2 py-1"
                     :disabled="items.archipelagoMode.value" :value="rows === cols ? rows : 0"
                     @change="chooseGridSize">
-                    <option v-if="rows !== cols || !gridSizes.includes(rows)" :value="rows === cols ? rows : 0" disabled>{{ rows }} × {{ cols }}</option>
-                    <option v-for="size in gridSizes" :key="size" :value="size">{{ size }} × {{ size }}</option>
+                    <option v-if="rows !== cols || !gridSizes.includes(rows)" :value="rows === cols ? rows : 0" disabled>{{ gridLabel(rows, cols) }}</option>
+                    <option v-for="size in gridSizes" :key="size" :value="size">{{ gridLabel(size, size) }}</option>
                   </select>
                 </div>
                 <label class="flex items-center gap-2 text-sm font-semibold text-neutral-100">
