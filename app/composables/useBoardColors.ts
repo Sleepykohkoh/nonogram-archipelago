@@ -5,25 +5,25 @@ import { useTheme } from './useTheme';
 const midnight = {
   empty: '#101722', fill: '#d8eaff', grid: '#52647d', guide: '#42caff', cursor: '#ffb533',
   cross: '#ffb79a', auto: '#a5b6cc', clue: '#f3f6ff', complete: '#73dab2', navigation: '#60d9ff',
-  mark: '#f5b7ff', mistake: '#ff6579', count: '#00e5db',
+  mark: '#f5b7ff', mistake: '#ff6579',
 };
-type Palette = typeof midnight;
+type Palette = typeof midnight & { count?: string };
 
 export const boardPresets: Record<string, Palette> = {
   Midnight: midnight,
   Contrast: {
     empty: '#000000', fill: '#ffed48', grid: '#737373', guide: '#54baff', cursor: '#ff66e0',
     cross: '#60ffff', auto: '#ffffff', clue: '#fff252', complete: '#63ffc2', navigation: '#70cdff',
-    mark: '#ffbcfc', mistake: '#ff5959', count: '#3fffee',
+    mark: '#ffbcfc', mistake: '#ff5959',
   },
   Ocean: {
     ...midnight, empty: '#071b2a', fill: '#50e3cd', grid: '#48718a', guide: '#b892ff',
-    cursor: '#ffca72', cross: '#fff0bc', auto: '#a4bed1', count: '#ffe194',
+    cursor: '#ffca72', cross: '#fff0bc', auto: '#a4bed1',
   },
   Paper: {
     empty: '#fffcf2', fill: '#192337', grid: '#9097a3', guide: '#4085ff', cursor: '#ff8000',
     cross: '#80411b', auto: '#576273', clue: '#142138', complete: '#246a51', navigation: '#003fb0',
-    mark: '#8a2366', mistake: '#d62b42', count: '#205faf',
+    mark: '#8a2366', mistake: '#d62b42',
   },
 };
 
@@ -35,7 +35,10 @@ export function useBoardColors() {
   const active = computed(() => preset.value === 'Theme'
     ? themeId.value === 'max-contrast' ? 'Contrast' : 'Midnight'
     : preset.value);
-  const colors = computed(() => ({ ...boardPresets[active.value]!, ...edits.value[active.value] }));
+  const colors = computed(() => {
+    const palette = { ...boardPresets[active.value]!, ...edits.value[active.value] };
+    return { ...palette, count: palette.count ?? palette.cursor };
+  });
 
   function change(key: keyof Palette, value: string) {
     edits.value[active.value] = { ...edits.value[active.value], [key]: value };
@@ -55,7 +58,7 @@ export function useBoardColors() {
     return {
       '--board-empty': c.empty, '--board-cursor': c.cursor, '--board-mark': c.mark,
       '--board-navigation': c.navigation, '--board-count': c.count,
-      '--board-count-outline': countLightness > 145 ? '#000' : '#fff',
+      '--board-count-text': countLightness > 145 ? '#000' : '#fff',
       '--board-guide': `color-mix(in srgb, ${c.guide} ${strength.value}%, transparent)`,
       '--color-grid-cell-filled': c.fill, '--color-grid-line-thin': c.grid,
       '--color-grid-line-thick': `color-mix(in srgb, ${c.grid}, ${c.clue})`,

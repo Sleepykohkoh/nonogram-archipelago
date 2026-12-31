@@ -43,7 +43,7 @@
       <NonogramBoard preview :style="board.style" :rows="3" :cols="5" :row-clues="[[1,1],[2],[2]]"
         :col-clues="[[1],[2],[2],[1,1],[1]]" :player="sample" :cursor-row="1" :cursor-col="2"
         :highlight-lines="guides" :grey-completed-hints="true" :is-row-clue-complete="r => r === 0"
-        :counted="new Map([[10, 1], [11, 2]])" />
+        :counted="new Map([[5, 1], [6, 2], [7, 3]])" />
     </div>
     <label class="flex items-center gap-2">
       <input v-model="guides" type="checkbox" class="checkbox-field" />

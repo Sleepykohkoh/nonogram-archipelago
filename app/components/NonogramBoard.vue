@@ -79,12 +79,15 @@
     hoverCapable.value = typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches;
   });
 
-  watch(() => [props.cursorRow, props.cursorCol], onGridMouseLeave);
+  watch(() => [props.cursorRow, props.cursorCol], () => {
+    if (cursorGuides.value) onGridMouseLeave();
+  });
   // The hovered cell wins while the pointer is over the grid; otherwise fall back to the D-pad
   // cursor, so both input methods drive the exact same highlight.
   const xRow = computed(() => (hoverRow.value >= 0 ? hoverRow.value : (props.cursorRow ?? -1)));
   const xCol = computed(() => (hoverCol.value >= 0 ? hoverCol.value : (props.cursorCol ?? -1)));
 
+  const cursorGuides = computed(() => (props.cursorRow ?? -1) >= 0 && (props.cursorCol ?? -1) >= 0);
   const xhairOn = computed(() => (props.highlightLines ?? true) && xRow.value >= 0 && xCol.value >= 0);
 
   const CELL_FLOOR = 6;
@@ -184,11 +187,14 @@
     const cs = cellSize.value;
     const cx = g.left - root.left + Math.max(0, xCol.value) * cs;
     const cy = g.top - root.top + Math.max(0, xRow.value) * cs;
-    xhairV.value = { left: `${cx}px`, top: '0px', width: `${cs}px`, height: `${root.height}px` };
-    xhairH.value = { left: '0px', top: `${cy}px`, width: `${root.width}px`, height: `${cs}px` };
+    // Stop cursor guides at the grid edge. Mouse hover still spans the whole board.
+    const height = cursorGuides.value ? g.top - root.top : root.height;
+    const width = cursorGuides.value ? g.left - root.left : root.width;
+    xhairV.value = { left: `${cx}px`, top: '0px', width: `${cs}px`, height: `${height}px` };
+    xhairH.value = { left: '0px', top: `${cy}px`, width: `${width}px`, height: `${cs}px` };
   }
   watch(
-    [xRow, xCol, cellSize, xhairOn, () => props.rows, () => props.cols],
+    [xRow, xCol, cellSize, xhairOn, cursorGuides, rowDepth, colDepth, () => props.rows, () => props.cols],
     () => void nextTick(measureXhair),
     { immediate: true },
   );
@@ -381,6 +387,7 @@
   <div
     ref="rootEl"
     class="select-none relative board-surface"
+    :class="{ 'cursor-guides': cursorGuides }"
     :style="{
       '--cell': `${cellSize}px`,
       display: 'inline-block',
@@ -568,6 +575,7 @@
               :key="idx"
               class="flex items-center justify-center transition active:scale-[0.98]"
               :class="{
+                'count-start': counted?.get(idx - 1) === 1,
                 'board-cursor':
                   cursorRow === Math.floor((idx - 1) / cols) && cursorCol === (idx - 1) % cols,
               }"
@@ -592,18 +600,12 @@
               @pointerup="(e) => onPointerUp(e as PointerEvent)"
               @touchstart="(e) => onPointerDown(e as TouchEvent, Math.floor((idx - 1) / cols), (idx - 1) % cols)"
             >
-              <span v-if="counted?.has(idx - 1)"
-                class="cell-count relative pointer-events-none flex items-center justify-center w-full h-full font-bold tabular-nums"
-                :style="{ fontSize: Math.min(52, cellSize * (counted.size > 99 ? 0.42 : 0.58)) + 'px' }"
-              >
-                {{ counted.get(idx - 1) }}
-                <span v-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'x'"
-                  class="count-mark absolute leading-none" style="color: var(--color-grid-x-mark)">✕</span>
-                <span v-else-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'maybe'"
-                  class="count-mark absolute leading-none">?</span>
-              </span>
+              <span v-if="counted?.size && counted.get(idx - 1) === counted.size"
+                class="cell-count pointer-events-none tabular-nums"
+                :class="{ below: idx <= cols || (idx <= (rows - 1) * cols && counted.has(idx - 1 - cols)) }"
+              >{{ counted.size }}</span>
               <span
-                v-else-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'x' || shouldAutoX(Math.floor((idx - 1) / cols), (idx - 1) % cols)"
+                v-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'x' || shouldAutoX(Math.floor((idx - 1) / cols), (idx - 1) % cols)"
                 class="cell-mark font-bold"
                 :style="{
                   color: (() => {
@@ -627,8 +629,8 @@
       </div>
     </div>
 
-    <div v-if="xhairOn && xhairV" class="xhair-strip" :style="xhairV" />
-    <div v-if="xhairOn && xhairH" class="xhair-strip" :style="xhairH" />
+    <div v-if="xhairOn && xhairV" class="xhair-strip column-guide" :style="xhairV" />
+    <div v-if="xhairOn && xhairH" class="xhair-strip row-guide" :style="xhairH" />
   </div>
 </template>
 
@@ -646,29 +648,42 @@
   line-height: 1;
 }
 .cell-count {
-  color: var(--board-count);
-  -webkit-text-stroke: max(2px, 0.1em) var(--board-count-outline);
-  paint-order: stroke fill;
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  min-width: 100%;
+  padding: 0 0.12em;
+  border-radius: 0.15em;
+  background: var(--board-count);
+  color: var(--board-count-text);
+  font-size: clamp(10px, calc(var(--cell) * 0.42), 56px);
+  line-height: 1.4;
 }
-.count-mark {
-  top: 6%;
-  right: 6%;
-  font-size: max(7px, calc(var(--cell) * 0.3));
-  color: var(--board-mark);
-  -webkit-text-stroke: 0;
-  text-shadow: 0 0 2px var(--board-empty);
+.cell-count.below {
+  top: 100%;
+  bottom: auto;
 }
+.count-start,
 .board-cursor {
   position: relative;
   z-index: 3;
 }
+.count-start::after,
 .board-cursor::after {
   content: '';
   position: absolute;
   inset: 0;
   pointer-events: none;
   border: clamp(1px, calc(var(--cell) * 0.10), 4px) solid var(--board-cursor);
-  box-shadow: inset 0 0 0 1px #050505, 0 0 0 1px #050505;
+  border-radius: min(6px, calc(var(--cell) * 0.14));
+  background: color-mix(in srgb, var(--board-cursor) 12%, transparent);
+  box-shadow: 0 0 5px color-mix(in srgb, var(--board-cursor) 45%, transparent);
+}
+.count-start::after {
+  border-color: color-mix(in srgb, var(--board-cursor), white 60%);
+  box-shadow: inset 0 0 0 2px var(--board-cursor), 0 0 5px var(--board-cursor);
 }
 .nav-clue {
   color: var(--board-navigation) !important;
@@ -678,6 +693,19 @@
   font-weight: 800;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+.cursor-guides .xhair-clue {
+  text-decoration: none;
+  text-shadow: 0 1px 3px var(--board-empty);
+}
+.cursor-guides .xhair-strip {
+  background: color-mix(in srgb, var(--board-cursor) 65%, var(--board-guide));
+}
+.cursor-guides .column-guide {
+  border-radius: 6px 6px 0 0;
+}
+.cursor-guides .row-guide {
+  border-radius: 6px 0 0 6px;
 }
 .xhair-strip {
   position: absolute;

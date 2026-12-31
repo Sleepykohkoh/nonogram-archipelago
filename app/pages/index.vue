@@ -1137,7 +1137,12 @@
   });
   function countCell(r = cursorR.value, c = cursorC.value) {
     const cell = r * cols.value + c;
-    if (!counted.has(cell)) counted.set(cell, counted.size + 1);
+    const step = counted.get(cell);
+    if (!step) counted.set(cell, counted.size + 1);
+    else if (step < counted.size) {
+      // Retracing the ruler shortens it without undoing any painted cells.
+      for (const [index, order] of counted) if (order > step) counted.delete(index);
+    }
   }
 
   function boardEnabled() {
