@@ -4,8 +4,8 @@
   import type { Cell, Mark } from '~/utils/nonogram';
 
   const props = defineProps<{
-    preview?: boolean;
-    clueSize?: number;
+    preview?: boolean; // Compact fixed-size board for Settings live color preview
+    clueSize?: number; // Clue font size percentage (75–150)
     rows: number;
     cols: number;
     rowClues: number[][];
@@ -13,20 +13,20 @@
     player: Mark[][];
     solution?: Cell[][];
     showMistakes?: boolean;
-    isAutoX?: (r: number, c: number) => boolean;
+    isAutoX?: (r: number, c: number) => boolean; // True when cell should show an automatic X
     greyCompletedHints?: boolean;
     showDebugGrid?: boolean;
     dragPainting?: boolean;
     isRowHintRevealed?: (rowIndex: number) => boolean;
     isColHintRevealed?: (colIndex: number) => boolean;
     mobileCellMode?: 'fill' | 'x' | 'maybe'; // For mobile mode toggle
-    cursorRow?: number; // D-pad cursor cell (-1 to hide)
-    counted?: Map<number, number>;
-    navigation?: boolean;
+    cursorRow?: number; // Active cursor cell (-1 to hide; shared by D-pad, keyboard, gamepad)
+    counted?: Map<number, number>; // Cell index -> 1-based count order for the cell ruler overlay
+    navigation?: boolean; // Highlight clue lines that have a logically forced move
     cursorCol?: number;
-    highlightLines?: boolean; // Highlight active row/column + clues (D-pad cursor and mouse hover)
-    availableWidth?: number;
-    availableHeight?: number;
+    highlightLines?: boolean; // Highlight active row/column + clues (cursor and mouse hover)
+    availableWidth?: number; // Container width from ScrollableGrid for auto-fit sizing
+    availableHeight?: number; // Container height from ScrollableGrid for auto-fit sizing
     disabled?: boolean; // Disable interactions when puzzle is failed or completed
   }>();
 
@@ -81,8 +81,8 @@
   watch(() => [props.cursorRow, props.cursorCol], () => {
     if (cursorGuides.value) onGridMouseLeave();
   });
-  // The hovered cell wins while the pointer is over the grid; otherwise fall back to the D-pad
-  // cursor, so both input methods drive the exact same highlight.
+  // Pointer hover drives the crosshair while over the grid; moving the active cursor clears
+  // hover so cursor and mouse guides stay out of each other's way.
   const xRow = computed(() => (hoverRow.value >= 0 ? hoverRow.value : (props.cursorRow ?? -1)));
   const xCol = computed(() => (hoverCol.value >= 0 ? hoverCol.value : (props.cursorCol ?? -1)));
 
@@ -92,17 +92,20 @@
   const CELL_FLOOR = 6;
   // Fit the cells and clue gutters together so larger numbers never overlap.
   const layout = computed(() => {
+    const safeCols = Math.max(1, props.cols);
+    const safeRows = Math.max(1, props.rows);
     const width = (props.availableWidth ?? 0) - 24;
     const height = (props.availableHeight ?? 0) - 24;
     const scale = (props.clueSize ?? 100) / 100;
-    let cell = props.preview ? 24 : Math.max(CELL_FLOOR, Math.floor(Math.min(width / props.cols, height / props.rows)));
+    const maxCell = Math.floor(Math.min(width / safeCols, height / safeRows));
+    let cell = props.preview ? 24 : Number.isFinite(maxCell) ? Math.max(CELL_FLOOR, maxCell) : CELL_FLOOR;
     for (;; cell--) {
       const font = Math.min(cell * 0.8, Math.min(40, Math.max(12, cell * 0.42)) * scale);
       const rowStep = Math.max(16, cell * 0.6, font * 1.3);
       const colStep = Math.max(14, cell * 0.5, font * 1.15);
-      if (props.preview || cell === CELL_FLOOR ||
-          (cell * props.cols + rowStep * rowDepth.value <= width &&
-           cell * props.rows + colStep * colDepth.value <= height)) {
+      if (props.preview || cell <= CELL_FLOOR ||
+          (cell * safeCols + rowStep * rowDepth.value <= width &&
+           cell * safeRows + colStep * colDepth.value <= height)) {
         return { cell, font, rowStep, colStep };
       }
     }
@@ -491,7 +494,7 @@
             <button
               v-for="idx in rows * cols"
               :key="idx"
-              class="flex items-center justify-center transition active:scale-[0.98]"
+              class="relative flex items-center justify-center transition active:scale-[0.98]"
               :class="{
                 'count-start': counted?.get(idx - 1) === 1,
                 'board-cursor':
@@ -540,7 +543,7 @@
               <span
                 v-else-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'maybe'"
                 class="cell-mark diamond-mark pointer-events-none"
-                role="img" aria-label="Diamond mark"
+                role="img" :aria-label="$t('aria.diamondMark')"
               />
             </button>
           </div>

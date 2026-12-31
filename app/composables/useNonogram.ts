@@ -24,7 +24,7 @@ export function useNonogram(forceUniqueSolution: Ref<boolean>) {
   const bank = useGridBank();
   watch(forceUniqueSolution, (on) => { if (on) bank.ensureBankLoaded(); }, { immediate: true });
 
-  // SSR-safe deterministic initial state
+  // Default grids used when no valid saved puzzle exists in localStorage
   const solution = usePersistentRef('nonogram_solution', makeGrid(5, 5, 0 as Cell));
   const player = usePersistentRef('nonogram_player', makeGrid(5, 5, 'empty'));
 

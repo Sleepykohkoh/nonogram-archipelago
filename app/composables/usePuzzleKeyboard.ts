@@ -1,10 +1,21 @@
 import { onBeforeUnmount, onMounted } from 'vue';
-import type { PuzzleInput } from './useGamepad';
+import { GAMEPAD_BUTTON, type PuzzleInput } from './useGamepad';
 
 // Reuse the standard gamepad actions so both input methods obey the same puzzle rules.
 const actions: Record<string, number> = {
-  Enter: 0, NumpadEnter: 0, KeyC: 0, KeyF: 1, BracketRight: 1, KeyR: 3, BracketLeft: 3,
-  KeyQ: 4, KeyE: 5, Digit1: 6, Numpad1: 6, Escape: 9, F1: 11,
+  Enter: GAMEPAD_BUTTON.A,
+  NumpadEnter: GAMEPAD_BUTTON.A,
+  KeyC: GAMEPAD_BUTTON.A,
+  KeyF: GAMEPAD_BUTTON.B,
+  BracketRight: GAMEPAD_BUTTON.B,
+  KeyR: GAMEPAD_BUTTON.Y,
+  BracketLeft: GAMEPAD_BUTTON.Y,
+  KeyQ: GAMEPAD_BUTTON.LB,
+  KeyE: GAMEPAD_BUTTON.RB,
+  Digit1: GAMEPAD_BUTTON.LT,
+  Numpad1: GAMEPAD_BUTTON.LT,
+  Escape: GAMEPAD_BUTTON.MENU,
+  F1: GAMEPAD_BUTTON.R3,
 };
 const moves: Record<string, [number, number]> = {
   ArrowUp: [-1, 0], KeyW: [-1, 0], ArrowDown: [1, 0], KeyS: [1, 0],
@@ -31,7 +42,7 @@ export function usePuzzleKeyboard(
     handle({
       dr, dc, switchLayout: false,
       pressed: i => i === button,
-      held: i => (i === 5 && counting) || [...keys].some(k =>
+      held: i => (i === GAMEPAD_BUTTON.RB && counting) || [...keys].some(k =>
         actions[k] === i && !(k === 'KeyC' && counting && !keys.has('KeyE'))),
     });
   }
@@ -55,21 +66,21 @@ export function usePuzzleKeyboard(
       pendingFill = !counting;
       if (pendingFill && overGrid()) {
         holdTimer = window.setTimeout(() => {
-          if (pendingFill && overGrid() && !blocked() && mouseCount()) send(5);
+          if (pendingFill && overGrid() && !blocked() && mouseCount()) send(GAMEPAD_BUTTON.RB);
         }, 220);
       }
       return;
     }
-    if (pendingFill && move) send(0);
+    if (pendingFill && move) send(GAMEPAD_BUTTON.A);
     cancelFill();
     if (key === 'KeyE') counting = true;
-    send(action === 6 && e.shiftKey ? 7 : action, move?.[0], move?.[1]);
+    send(action === GAMEPAD_BUTTON.LT && e.shiftKey ? GAMEPAD_BUTTON.RT : action, move?.[0], move?.[1]);
   }
 
   function up(e: KeyboardEvent) {
     if (!keys.delete(e.code)) return;
     if (e.code === 'KeyC') {
-      if (pendingFill && !blocked() && !e.ctrlKey && !e.metaKey && !e.altKey) send(0);
+      if (pendingFill && !blocked() && !e.ctrlKey && !e.metaKey && !e.altKey) send(GAMEPAD_BUTTON.A);
       cancelFill();
     }
     if (counting && !keys.has('KeyC') && !keys.has('KeyE')) {

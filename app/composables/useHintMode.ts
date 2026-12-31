@@ -1,5 +1,6 @@
 import { Client, itemsHandlingFlags } from 'archipelago.js';
 import { ref } from 'vue';
+import type { Cell, Mark } from '~/utils/nonogram';
 
 export const rewards = [
   { name: 'Random', cost: 25, filter: 'any' },
@@ -8,7 +9,86 @@ export const rewards = [
 ] as const;
 
 type Reward = typeof rewards[number];
-type Wallet = { points: number; solved: string[] };
+export type SavedHintBoard = {
+  rows: number;
+  cols: number;
+  solution: Cell[][];
+  player: Mark[][];
+  mistakes: number;
+};
+type Wallet = { points: number; solved: string[]; board?: SavedHintBoard };
+
+const WALLETS_STORAGE_KEY = 'nonogram_hint_wallets';
+const VALID_MARKS = new Set<unknown>(['empty', 'fill', 'x', 'maybe']);
+
+function sanitizeBoard(value: unknown): SavedHintBoard | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const b = value as Partial<SavedHintBoard>;
+  const rows = b.rows;
+  const cols = b.cols;
+  if (
+    typeof rows !== 'number' || typeof cols !== 'number' ||
+    !Number.isInteger(rows) || !Number.isInteger(cols) ||
+    rows < 5 || cols < 5 || rows > 50 || cols > 50
+  ) {
+    return undefined;
+  }
+  const validGrid = (grid: unknown, check: (cell: unknown) => boolean) =>
+    Array.isArray(grid) &&
+    grid.length === rows &&
+    grid.every(row => Array.isArray(row) && row.length === cols && row.every(check));
+  if (
+    !validGrid(b.solution, c => c === 0 || c === 1) ||
+    !(b.solution as Cell[][]).some(row => row.includes(1)) ||
+    !validGrid(b.player, c => VALID_MARKS.has(c))
+  ) {
+    return undefined;
+  }
+  const mistakes = typeof b.mistakes === 'number' && Number.isFinite(b.mistakes) && b.mistakes >= 0
+    ? Math.floor(b.mistakes)
+    : 0;
+  return {
+    rows,
+    cols,
+    solution: b.solution as Cell[][],
+    player: b.player as Mark[][],
+    mistakes,
+  };
+}
+
+function sanitizeWallet(value: unknown): Wallet {
+  if (
+    value &&
+    typeof value === 'object' &&
+    typeof (value as Wallet).points === 'number' &&
+    Number.isFinite((value as Wallet).points) &&
+    Array.isArray((value as Wallet).solved)
+  ) {
+    const board = sanitizeBoard((value as Wallet).board);
+    return {
+      points: (value as Wallet).points,
+      solved: (value as Wallet).solved.filter((s: unknown): s is string => typeof s === 'string'),
+      ...(board ? { board } : {}),
+    };
+  }
+  return { points: 0, solved: [] };
+}
+
+function readWalletContainer(): Record<string, Wallet> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(WALLETS_STORAGE_KEY) ?? 'null');
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      const out: Record<string, Wallet> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        out[k] = sanitizeWallet(v);
+      }
+      return out;
+    }
+  } catch {
+    // Corrupted storage should never block connecting to the seed.
+  }
+  return {};
+}
 
 export function puzzlePoints(cells: number, flawless: boolean) {
   return Math.round((cells / 5) * (flawless ? 1.25 : 1));
@@ -16,8 +96,10 @@ export function puzzlePoints(cells: number, flawless: boolean) {
 
 async function requestHint(client: Client, reward: Reward) {
   const self = client.players.self;
+  const isSelf = (sender: { team: number; slot: number }) =>
+    sender.team === self.team && sender.slot === self.slot;
   const known = (await self.fetchHints()).map(h => h.item);
-  const hinted = new Set(known.filter(i => i.sender.slot === self.slot).map(i => i.locationId));
+  const hinted = new Set(known.filter(i => isSelf(i.sender)).map(i => i.locationId));
   const pool = client.room.missingLocations.filter(id => !hinted.has(id));
 
   // Draw without replacement. Only inspect item flags when a filter is requested.
@@ -33,7 +115,7 @@ async function requestHint(client: Client, reward: Reward) {
       id = items.find(i => i.progression || (reward.filter === 'useful' && i.useful))?.locationId;
     }
     if (id == null || !client.room.missingLocations.includes(id)) continue;
-    if (client.items.hints.some(h => h.item.sender.slot === self.slot && h.item.locationId === id)) continue;
+    if (client.items.hints.some(h => isSelf(h.item.sender) && h.item.locationId === id)) continue;
     const [item] = await client.scout([id], 2);
     return item;
   }
@@ -50,11 +132,47 @@ export function useHintMode(log: (text: string, type?: 'info' | 'chat' | 'error'
   const playerName = ref('');
   const earned = ref(0);
 
-  function save() {
+  function loadWallet(slotKey: string): Wallet {
+    const container = readWalletContainer();
+    if (slotKey in container) return container[slotKey]!;
+    // Migrate legacy per-slot key if present.
+    const legacyKey = 'nonogram_hints_' + slotKey;
     try {
-      localStorage.setItem(key, JSON.stringify(wallet.value));
+      const legacy = localStorage.getItem(legacyKey);
+      if (legacy !== null) {
+        const migrated = sanitizeWallet(JSON.parse(legacy));
+        container[slotKey] = migrated;
+        localStorage.setItem(WALLETS_STORAGE_KEY, JSON.stringify(container));
+        localStorage.removeItem(legacyKey);
+        return migrated;
+      }
+    } catch {
+      // Ignore corrupted legacy entry.
+    }
+    return { points: 0, solved: [] };
+  }
+
+  function save() {
+    if (!key) return;
+    try {
+      const container = readWalletContainer();
+      container[key] = wallet.value;
+      localStorage.setItem(WALLETS_STORAGE_KEY, JSON.stringify(container));
     } catch {
       message.value = 'Could not save points. This balance is temporary.';
+    }
+  }
+
+  function clearData() {
+    key = '';
+    wallet.value = { points: 0, solved: [] };
+    playerName.value = '';
+    earned.value = 0;
+    message.value = '';
+    try {
+      localStorage.removeItem(WALLETS_STORAGE_KEY);
+    } catch {
+      // Ignore storage removal errors.
     }
   }
 
@@ -81,8 +199,8 @@ export function useHintMode(log: (text: string, type?: 'info' | 'chat' | 'error'
       });
       if (client !== ap) return;
       const self = ap.players.self;
-      key = 'nonogram_hints_' + JSON.stringify([ap.room.seedName, self.team, self.slot]);
-      wallet.value = JSON.parse(localStorage.getItem(key) ?? 'null') ?? { points: 0, solved: [] };
+      key = JSON.stringify([ap.room.seedName, self.team, self.slot]);
+      wallet.value = loadWallet(key);
       playerName.value = self.alias + ' · ' + self.game;
       status.value = 'connected';
       log('Connected as ' + playerName.value);
@@ -105,12 +223,22 @@ export function useHintMode(log: (text: string, type?: 'info' | 'chat' | 'error'
     }
   }
 
+  function saveBoard(board: SavedHintBoard) {
+    if (status.value !== 'connected' || !key) return;
+    wallet.value.board = board;
+    save();
+  }
+
+  function loadBoard(): SavedHintBoard | null {
+    return sanitizeBoard(wallet.value.board) ?? null;
+  }
+
   function award(grid: number[][], mistakes: number) {
-    if (status.value !== 'connected') return;
+    if (status.value !== 'connected' || !grid.length || !grid[0]?.length) return;
     const board = grid.map(row => row.join('')).join('/');
     earned.value = 0;
     if (wallet.value.solved.includes(board) || !board.includes('1')) return;
-    earned.value = puzzlePoints(grid.length * grid[0]!.length, mistakes === 0);
+    earned.value = puzzlePoints(grid.length * grid[0].length, mistakes === 0);
     wallet.value.points += earned.value;
     wallet.value.solved.push(board);
     save();
@@ -141,5 +269,5 @@ export function useHintMode(log: (text: string, type?: 'info' | 'chat' | 'error'
     }
   }
 
-  return { status, wallet, message, busy, playerName, earned, say, connect, disconnect: () => client?.socket.disconnect(), award, redeem };
+  return { status, wallet, message, busy, playerName, earned, say, connect, disconnect: () => client?.socket.disconnect(), clearData, saveBoard, loadBoard, award, redeem };
 }

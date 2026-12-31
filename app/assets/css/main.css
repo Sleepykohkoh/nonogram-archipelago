@@ -516,6 +516,7 @@ body[data-palette="Contrast"] {
 }
 body[data-palette="Paper"] {
   color-scheme: light;
+  --color-neutral-500: color-mix(in srgb, var(--ui-text) 68%, var(--ui-bg));
   --color-amber-50: #613504;
   --color-amber-100: #613504;
   --color-amber-200: #753c00;

@@ -1,4 +1,24 @@
 import { onMounted, onBeforeUnmount, ref } from 'vue';
+import { useSteamController } from './useSteamController';
+
+// Standard Gamepad API button indices (Xbox layout; Switch swaps A/B).
+export const GAMEPAD_BUTTON = {
+  A: 0,
+  B: 1,
+  X: 2,
+  Y: 3,
+  LB: 4,
+  RB: 5,
+  LT: 6,
+  RT: 7,
+  VIEW: 8,
+  MENU: 9,
+  R3: 11,
+  DPAD_UP: 12,
+  DPAD_DOWN: 13,
+  DPAD_LEFT: 14,
+  DPAD_RIGHT: 15,
+} as const;
 
 export type PuzzleInput = {
   switchLayout: boolean;
@@ -52,8 +72,8 @@ export function useGamepad(enabled: () => boolean, handle: (input: PuzzleInput) 
     const buttons = pad.buttons.map(b => b.pressed);
     // Right stick left/right also scrubs the editable move history.
     if (pad.mapping === 'standard') {
-      buttons[6] ||= (pad.axes[2] ?? 0) < -0.65;
-      buttons[7] ||= (pad.axes[2] ?? 0) > 0.65;
+      buttons[GAMEPAD_BUTTON.LT] ||= (pad.axes[2] ?? 0) < -0.65;
+      buttons[GAMEPAD_BUTTON.RT] ||= (pad.axes[2] ?? 0) > 0.65;
     }
     // Ignore only buttons already down on focus. A stuck button must not block the rest.
     if (ready && index !== pad.index) pause();
@@ -64,8 +84,8 @@ export function useGamepad(enabled: () => boolean, handle: (input: PuzzleInput) 
     });
     const held = (i: number) => !!buttons[i];
     const pressed = (i: number) => held(i) && !previous[i];
-    let dc = Number(held(15)) - Number(held(14));
-    let dr = Number(held(13)) - Number(held(12));
+    let dc = Number(held(GAMEPAD_BUTTON.DPAD_RIGHT)) - Number(held(GAMEPAD_BUTTON.DPAD_LEFT));
+    let dr = Number(held(GAMEPAD_BUTTON.DPAD_DOWN)) - Number(held(GAMEPAD_BUTTON.DPAD_UP));
     if (!dc && !dr) {
       const [x = 0, y = 0] = pad.axes;
       if (Math.abs(x) > 0.55 && Math.abs(x) > Math.abs(y)) dc = Math.sign(x);

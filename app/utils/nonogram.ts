@@ -88,11 +88,6 @@ export function computeColClues(solution: Grid<Cell>): Clue[][] {
   return out;
 }
 
-export function matchesClues(clues: number[], line: Mark[]): boolean {
-  const runs = lineClues(line.map(mark => mark === 'fill' ? 1 : 0));
-  return runs.length === clues.length && runs.every((run, i) => run.length === clues[i]);
-}
-
 // A clue is complete only if every legal placement of that run is already filled.
 // Memoizing the remaining clue and cell avoids enumerating entire arrangements.
 export function completedClues(clues: number[], line: Mark[]): boolean[] {
