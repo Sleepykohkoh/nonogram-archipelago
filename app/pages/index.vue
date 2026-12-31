@@ -53,6 +53,7 @@
     status,
     lastMessage,
     messageLog,
+    addLogMessage,
     slotData,
     deathLinkEnabled,
     goalCompleted,
@@ -87,12 +88,14 @@
   } = useVersionCheck();
   startVersionWatch();
 
-  const hints = reactive(useHintMode());
+  const hints = reactive(useHintMode(addLogMessage));
   const connection = computed(() => hintMode.value ? hints.status : status.value);
   const hintConnected = computed(() => hints.status === 'connected');
   onBeforeUnmount(hints.disconnect);
 
   async function handleConnect() {
+    messageLog.value = [];
+    chatInput.value = '';
     const target = {
       host: host.value, port: port.value, secure: useSecureConnection.value, slot: slot.value,
       hint: hintMode.value, password: rememberPassword.value ? password.value : '',
@@ -157,7 +160,7 @@
   // Compute the latest item message (sent or received)
   const latestItemMessage = computed(() => {
     const messages = messageLog?.value ?? [];
-    return messages.length > 0 ? (messages[messages.length - 1]?.text.replaceAll(',', ' ') ?? '') : '';
+    return messages.length > 0 ? (messages[messages.length - 1]?.text ?? '') : '';
   });
 
   // Loading state - start as true on server, will be set false on client after hydration
@@ -632,6 +635,10 @@
     return '5x5';
   }
 
+  function awardPuzzleCoins(amount: number) {
+    return hintMode.value ? [] : items.addCoins(amount);
+  }
+
   // Check for newly completed rows/columns and award coins
   function checkLineCompletions() {
     if (!solution.value) return;
@@ -658,7 +665,7 @@
         completedRows.value.add(r);
 
         // Line completion bonus only for rows that actually have filled cells.
-        let rowCoinChecks = rowHasFills ? items.addCoins(coinsPerLine.value) : [];
+        let rowCoinChecks = rowHasFills ? awardPuzzleCoins(coinsPerLine.value) : [];
 
         // If auto-X is enabled, award coins for auto-X'd cells in this row
         if (effectiveAutoX.value) {
@@ -673,7 +680,7 @@
             }
           }
           if (autoXCount > 0) {
-            const autoXCoinChecks = items.addCoins(autoXCount);
+            const autoXCoinChecks = awardPuzzleCoins(autoXCount);
             rowCoinChecks = [...rowCoinChecks, ...autoXCoinChecks];
           }
         }
@@ -722,7 +729,7 @@
         completedCols.value.add(c);
 
         // Line completion bonus only for columns that actually have filled cells.
-        let colCoinChecks = colHasFills ? items.addCoins(coinsPerLine.value) : [];
+        let colCoinChecks = colHasFills ? awardPuzzleCoins(coinsPerLine.value) : [];
 
         // If auto-X is enabled, award coins for auto-X'd cells in this column
         if (effectiveAutoX.value) {
@@ -737,7 +744,7 @@
             }
           }
           if (autoXCount > 0) {
-            const autoXCoinChecks = items.addCoins(autoXCount);
+            const autoXCoinChecks = awardPuzzleCoins(autoXCount);
             colCoinChecks = [...colCoinChecks, ...autoXCoinChecks];
           }
         }
@@ -809,7 +816,7 @@
     // Award coins for correct placements
     if (mode === 'fill' && newState === 'fill') {
       if (shouldBeFilled) {
-        const coinChecks = items.addCoins(1); // Correct fill
+        const coinChecks = awardPuzzleCoins(1); // Correct fill
         if (coinChecks.length > 0) {
           checkLocations(coinChecks);
         }
@@ -820,7 +827,7 @@
       }
     } else if (mode === 'x' && newState === 'x') {
       if (!shouldBeFilled) {
-        const coinChecks = items.addCoins(1); // Correct X
+        const coinChecks = awardPuzzleCoins(1); // Correct X
         if (coinChecks.length > 0) {
           checkLocations(coinChecks);
         }
@@ -831,7 +838,11 @@
       }
     }
 
-    // Check for newly completed lines
+    function awardPuzzleCoins(amount: number) {
+    return hintMode.value ? [] : items.addCoins(amount);
+  }
+
+  // Check for newly completed lines
     checkLineCompletions();
   }
 
@@ -1231,7 +1242,7 @@
     const list: { key: MobileTab; label: string }[] = [
       { key: 'puzzle', label: t('tabs.puzzle') },
       { key: 'archipelago', label: t('tabs.archipelago') },
-      { key: 'shop', label: t('tabs.shop') },
+      { key: 'shop', label: hintMode.value ? 'Hint Shop' : t('tabs.shop') },
     ];
     if (items.archipelagoMode.value) list.push({ key: 'goals', label: t('tabs.checks') });
     list.push({ key: 'chat', label: t('tabs.log') });
@@ -1250,6 +1261,7 @@
   // simulator stays reachable before/without a connection).
   const debugTabVisible = computed(() => !hintMode.value && (items.debugMode.value || status.value !== 'connected'));
   watch(hintMode, enabled => {
+    if (enabled && items.archipelagoMode.value) items.disableArchipelagoMode();
     sessionStorage.setItem('nonogram_hint_mode', String(enabled));
     showDebugGrid.value = false;
     // Replace only an untouched free-play board. Never discard a puzzle in progress.
@@ -1273,8 +1285,9 @@
   const chatInput = ref('');
   function submitChat() {
     const msg = chatInput.value.trim();
-    if (!msg) return;
-    void say(msg);
+    if (!msg || connection.value !== 'connected') return;
+    if (hintMode.value) void hints.say(msg);
+    else void say(msg);
     chatInput.value = '';
   }
 
@@ -1310,6 +1323,13 @@
     });
   };
 
+  watch(() => messageLog.value.at(-1), () => {
+    const el = chatLogContainer.value;
+    if (el && el.scrollHeight - el.clientHeight - el.scrollTop < 50) {
+      nextTick(() => { el.scrollTop = el.scrollHeight; });
+    }
+  });
+
   // Auto-scroll chat to the bottom when it becomes visible
   watch([activeTab, activeMobileTab, isMobile], () => {
     if (showChatArea.value) {
@@ -1323,6 +1343,19 @@
 
   /** Keep rows & cols equal */
   const lockSize = ref(rows.value === cols.value);
+
+  const gridSizes = [5, 10, 15, 20];
+  function chooseGridSize(event: Event) {
+    const select = event.target as HTMLSelectElement;
+    const size = Number(select.value);
+    select.value = String(rows.value === cols.value ? rows.value : 0);
+    if (items.archipelagoMode.value || (rows.value === size && cols.value === size)) return;
+    const inProgress = !solved.value && !gameOver.value && player.value.some(row => row.some(cell => cell !== 'empty'));
+    if (inProgress && !window.confirm('Changing grid size will replace your current puzzle. Continue?')) return;
+    lockSize.value = true;
+    rows.value = cols.value = size;
+    randomize();
+  }
 
   // Computed values for the inputs to ensure proper reactivity
   const rowsInput = computed({
@@ -1806,14 +1839,14 @@
                   >{{ items.heartQuarters.value }}/4&#9829;</span>
                 </div>
               </div>
-              <!-- Coins Display -->
-              <div class="flex items-center gap-1 sm:gap-2">
+              <span v-if="hintMode" class="text-sm font-bold text-amber-300">{{ hintConnected ? hints.wallet.points + ' pts' : 'Hint Mode' }}</span>
+              <div v-else class="flex items-center gap-1 sm:gap-2">
                 <span class="text-xs sm:text-sm text-neutral-400">{{ $t('status.coins') }}</span>
                 <span class="text-base sm:text-lg font-bold text-amber-400">🪙 {{ items.coins.value }}<span v-if="items.archipelagoMode.value && !items.unlimitedCoins.value" class="text-[11px] font-normal text-amber-400/60"> / {{ items.coinCap.value }}</span></span>
                 <span v-if="items.unlimitedCoins.value" class="text-xs text-neutral-500">(∞)</span>
               </div>
               <!-- Power-ups: click an icon to use it directly -->
-              <div class="hidden lg:flex items-center gap-1 sm:gap-2">
+              <div v-if="!hintMode" class="hidden lg:flex items-center gap-1 sm:gap-2">
                 <span class="text-xs sm:text-sm text-neutral-400">{{ $t('status.powerups') }}</span>
                 <button
                   class="flex items-center gap-1 px-2 py-1 rounded text-base sm:text-lg transition-colors"
@@ -2077,7 +2110,7 @@
                   <button type="button" class="px-3 py-2 rounded-r border border-l-0 border-neutral-700 text-lg" :class="mobileCellMode === 'x' ? 'bg-red-600 text-white' : 'bg-neutral-800 text-neutral-300'" @click="mobileCellMode = 'x'" :aria-label="$t('aria.xMode')">&#10005;</button>
                 </div>
               </div>
-              <div class="flex flex-col gap-1">
+              <div v-if="!hintMode" class="flex flex-col gap-1">
                 <span class="text-xs text-neutral-400">{{ $t('controls.powerup') }}</span>
                 <button type="button" class="flex items-center justify-center gap-1.5 px-3 py-2 rounded text-base transition-colors" :class="items.randomCellSolves.value > 0 ? 'bg-cyan-500/20 text-cyan-300 active:bg-cyan-500/30' : 'bg-neutral-700/30 text-neutral-500'" :disabled="hintMode || items.randomCellSolves.value <= 0" @click="useRandomCellSolve()" :aria-label="$t('aria.useRandomSolve')">
                   <span>&#128302;</span>
@@ -2112,6 +2145,18 @@
             class="w-full lg:w-[300px] shrink-0 lg:border-r border-neutral-700/50 bg-neutral-900/95 overflow-y-auto p-4"
             :style="shopStyle"
           >
+          <section v-if="hintMode" class="space-y-3">
+            <h2 class="font-semibold text-neutral-100">Hint Shop</h2>
+            <p v-if="hintConnected" class="text-lg font-semibold text-amber-300">{{ hints.wallet.points }} hint points</p>
+            <p v-else class="text-sm text-neutral-300">Connect on the Archipelago tab to earn points and buy hints.</p>
+            <button v-for="reward in rewards" :key="reward.name" class="btn-secondary w-full flex items-center justify-between gap-2 text-left text-sm disabled:opacity-60"
+              :disabled="!hintConnected || hints.busy || hints.wallet.points < reward.cost" @click="hints.redeem(reward)">
+              <span>{{ reward.name }}</span><span class="whitespace-nowrap text-amber-300">{{ reward.cost }} pts</span>
+            </button>
+            <p v-if="hintConnected" role="status" class="text-sm text-accent-200 break-words">{{ hints.message }}</p>
+            <p class="text-xs text-neutral-400">Each hint reveals an unchecked location in your world without spending Archipelago points.</p>
+          </section>
+          <template v-else>
           <!-- Mobile-only sticky coin balance: on the shop tab the board status bar (which shows coins) is hidden -->
           <div
             v-show="isMobile"
@@ -2322,6 +2367,7 @@
               </div>
             </section>
           </div>
+          </template>
         </div>
 
           <!-- Resize handle: shop / open-tab width (desktop only) -->
@@ -2377,7 +2423,7 @@
               </div>
 
               <!-- Mode Toggle -->
-              <div class="bg-neutral-800/30 rounded-sm p-4">
+              <div v-if="!hintMode" class="bg-neutral-800/30 rounded-sm p-4">
                 <div class="flex items-center justify-between">
                   <div>
                     <div class="text-sm font-medium text-neutral-200">{{ $t('settings.apMode') }}</div>
@@ -2401,11 +2447,7 @@
 
               <!-- Starting Resources -->
               <section class="space-y-3">
-                <h3 class="section-heading">{{ $t('settings.resources') }}</h3>
-                <p v-if="hintMode" class="text-xs leading-relaxed text-neutral-300">
-                  Hint Mode shows all puzzle clues. Coins are for the shop. Only puzzle points buy Archipelago hints.
-                  Starting Hints Revealed and Coins per Bundle apply to the standalone Archipelago game.
-                </p>
+                <h3 class="section-heading">{{ hintMode ? 'Lives' : $t('settings.resources') }}</h3>
                 <div class="bg-neutral-800/30 rounded-sm p-4 space-y-4" :class="{ 'opacity-60': items.archipelagoMode.value }">
                   <!-- Lock notice for Archipelago mode -->
                   <div v-if="items.archipelagoMode.value" class="text-xs text-amber-300/70 mb-2">
@@ -2416,12 +2458,12 @@
                     <input type="checkbox" v-model="items.unlimitedLives.value" class="checkbox-field" :disabled="items.archipelagoMode.value" />
                     <span class="text-sm text-neutral-200 group-hover:text-white transition-colors">{{ $t('settings.unlimitedLives') }}</span>
                   </label>
-                  <label class="flex items-center gap-3 group" :class="items.archipelagoMode.value ? 'cursor-not-allowed' : 'cursor-pointer'">
+                  <label v-if="!hintMode" class="flex items-center gap-3 group" :class="items.archipelagoMode.value ? 'cursor-not-allowed' : 'cursor-pointer'">
                     <input type="checkbox" v-model="items.unlimitedCoins.value" class="checkbox-field" :disabled="items.archipelagoMode.value" />
                     <span class="text-sm text-neutral-200 group-hover:text-white transition-colors">{{ $t('settings.unlimitedCoins') }}</span>
                   </label>
 
-                  <div class="border-t border-neutral-700/50 pt-4">
+                  <div v-if="!hintMode || !items.unlimitedLives.value" class="border-t border-neutral-700/50 pt-4">
                     <div class="flex items-center justify-between">
                       <label for="starting-lives" class="text-sm text-neutral-300">{{ $t('settings.startingLives') }}</label>
                       <input
@@ -2435,7 +2477,7 @@
                       />
                     </div>
                   </div>
-                  <div class="flex items-center justify-between">
+                  <div v-if="!hintMode" class="flex items-center justify-between">
                     <label for="starting-coins" class="text-sm text-neutral-300">{{ $t('settings.startingCoins') }}</label>
                     <input
                       id="starting-coins"
@@ -2447,7 +2489,7 @@
                       :disabled="items.archipelagoMode.value"
                     />
                   </div>
-                  <div class="flex items-center justify-between">
+                  <div v-if="!hintMode" class="flex items-center justify-between">
                     <label for="starting-hints" class="text-sm text-neutral-300">{{ $t('settings.startingHints') }}</label>
                     <input
                       id="starting-hints"
@@ -2459,7 +2501,7 @@
                       :disabled="items.archipelagoMode.value"
                     />
                   </div>
-                  <div class="flex items-center justify-between">
+                  <div v-if="!hintMode" class="flex items-center justify-between">
                     <label for="coins-per-line" class="text-sm text-neutral-300">{{ $t('settings.coinsPerLine') }}</label>
                     <input
                       id="coins-per-line"
@@ -2471,7 +2513,7 @@
                       :disabled="items.archipelagoMode.value"
                     />
                   </div>
-                  <div class="flex items-center justify-between">
+                  <div v-if="!hintMode" class="flex items-center justify-between">
                     <label for="coins-per-bundle" class="text-sm text-neutral-300">{{ $t('settings.coinsPerBundle') }}</label>
                     <input
                       id="coins-per-bundle"
@@ -2483,14 +2525,14 @@
                       :disabled="items.archipelagoMode.value"
                     />
                   </div>
-                  <div v-if="items.extraLives.value > 0" class="text-xs text-lime-400">
+                  <div v-if="!hintMode && items.extraLives.value > 0" class="text-xs text-lime-400">
                     +{{ items.extraLives.value }} extra lives from Archipelago
                   </div>
                 </div>
               </section>
 
               <!-- Shop Prices -->
-              <section class="space-y-3">
+              <section v-if="!hintMode" class="space-y-3">
                 <h3 class="section-heading">{{ $t('settings.shopPrices') }}</h3>
                 <div class="bg-neutral-800/30 rounded-sm p-4 space-y-4" :class="{ 'opacity-60': items.archipelagoMode.value }">
                   <!-- Lock notice for Archipelago mode -->
@@ -2601,7 +2643,7 @@
                   <h3 class="section-heading">{{ $t('settings.puzzleGeneration') }}</h3>
                   <div class="space-y-4 bg-neutral-800/30 rounded-sm p-4" :class="{ 'opacity-60': items.archipelagoMode.value }">
                     <div v-if="items.archipelagoMode.value" class="text-xs text-amber-300/70 mb-2">⚠️ Fill density is controlled by Archipelago</div>
-                    <div class="space-y-3">
+                    <div v-if="!(hintMode && forceUniqueSolution && rows === cols && gridSizes.includes(rows))" class="space-y-3">
                       <div class="flex items-center justify-between">
                         <label for="fill-rate" class="text-xs font-medium text-neutral-300">{{ $t('settings.fillDensity') }}</label>
                         <div class="flex items-center gap-2">
@@ -2667,24 +2709,26 @@
               </div>
 
               <div class="bg-neutral-800/30 rounded-sm p-4 space-y-4">
+                <div class="flex items-center justify-between gap-2 text-sm">
+                  <label for="grid-size">Grid size</label>
+                  <select id="grid-size" class="rounded border border-neutral-600 bg-neutral-900 px-2 py-1"
+                    :disabled="items.archipelagoMode.value" :value="rows === cols ? rows : 0"
+                    @change="chooseGridSize">
+                    <option v-if="rows !== cols || !gridSizes.includes(rows)" :value="rows === cols ? rows : 0" disabled>{{ rows }} × {{ cols }}</option>
+                    <option v-for="size in gridSizes" :key="size" :value="size">{{ size }} × {{ size }}</option>
+                  </select>
+                </div>
                 <label class="flex items-center gap-2 text-sm font-semibold text-neutral-100">
                   <input v-model="hintMode" type="checkbox" class="checkbox-field" :disabled="connection === 'connected' || connection === 'connecting'" />
                   Hint Mode
                 </label>
                 <p v-if="hintMode" class="text-xs text-neutral-300">
                   Earn 1 point per 5 cells, plus 25% for a flawless clear. Each board pays once per slot in this browser.
-                  Hints reveal an unchecked location in your world to the relevant players without spending AP points.
+                  Spend points in the Hint Shop.
                 </p>
                 <p v-else class="text-xs text-neutral-400">{{ $t('ap.enterDetails') }}</p>
 
-                <div v-if="hintConnected" class="space-y-2">
-                  <p class="text-xs text-neutral-300">{{ hints.playerName }}</p>
-                  <div class="text-lg font-semibold text-amber-300">{{ hints.wallet.points }} hint points</div>
-                  <button v-for="reward in rewards" :key="reward.name" class="btn-secondary w-full flex justify-between text-sm disabled:opacity-50"
-                    :disabled="hints.busy || hints.wallet.points < reward.cost" @click="hints.redeem(reward)">
-                    <span>{{ reward.name }}</span><span>{{ reward.cost }} pts</span>
-                  </button>
-                </div>
+                <p v-if="hintConnected" class="text-sm text-neutral-300">{{ hints.playerName }}</p>
                 <fieldset v-else :disabled="connection === 'connecting' || connection === 'connected'" class="space-y-3 min-w-0">
                   <div class="space-y-1">
                     <label class="text-xs font-medium text-neutral-300">{{ $t('ap.host') }}</label>
@@ -2720,8 +2764,8 @@
                   <button class="btn-secondary" @click="disconnectSession()" :disabled="connection !== 'connected'">{{ $t('ap.disconnect') }}</button>
                 </div>
 
-                <p v-if="hintMode" role="status" class="text-sm text-accent-200">{{ hints.message }}</p>
-                <div v-else-if="lastMessage" class="mt-4 p-3 bg-neutral-900/50 rounded-lg border border-neutral-600">
+                <p v-if="hintMode && !hintConnected" role="status" class="text-sm text-accent-200">{{ hints.message }}</p>
+                <div v-else-if="!hintMode && lastMessage" class="mt-4 p-3 bg-neutral-900/50 rounded-lg border border-neutral-600">
                   <div class="text-xs text-neutral-300">
                     {{ lastMessage }}
                   </div>
@@ -2831,7 +2875,7 @@
                   }"
                 >
                   <span class="text-neutral-600 mr-2">{{ msg.time.toLocaleTimeString() }}</span>
-                  {{ msg.text.replaceAll(',', ' ') }}
+                  {{ msg.text }}
                 </div>
               </div>
             </div>
@@ -2840,14 +2884,14 @@
               <input
                 v-model="chatInput"
                 @keyup.enter="submitChat()"
-                :disabled="status !== 'connected'"
+                :disabled="connection !== 'connected'"
                 class="input-field flex-1 min-w-0"
-                :placeholder="status === 'connected' ? $t('ap.chatPlaceholder') : $t('ap.chatPlaceholderOff')"
+                :placeholder="connection === 'connected' ? $t('ap.chatPlaceholder') : $t('ap.chatPlaceholderOff')"
               />
               <button
                 type="button"
                 class="btn-secondary shrink-0"
-                :disabled="status !== 'connected' || !chatInput.trim()"
+                :disabled="connection !== 'connected' || !chatInput.trim()"
                 @click="submitChat()"
               >{{ $t('log.send') }}</button>
             </div>

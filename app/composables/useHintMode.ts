@@ -35,7 +35,7 @@ async function requestHint(client: Client, reward: Reward) {
   }
 }
 
-export function useHintMode() {
+export function useHintMode(log: (text: string, type?: 'info' | 'chat' | 'error') => void = () => {}) {
   // Never attach the game client's checks, item handlers or DeathLink to a companion slot.
   let client: Client | undefined;
   let key = '';
@@ -60,6 +60,9 @@ export function useHintMode() {
     client = ap;
     status.value = 'connecting';
     message.value = '';
+    ap.messages.on('message', (text, nodes) => {
+      if (client === ap) log(nodes.map(node => node.text).join('') || text, 'chat');
+    });
     ap.socket.on('disconnected', () => {
       if (client !== ap) return;
       status.value = 'disconnected';
@@ -78,12 +81,23 @@ export function useHintMode() {
       wallet.value = JSON.parse(localStorage.getItem(key) ?? 'null') ?? { points: 0, solved: [] };
       playerName.value = self.alias + ' · ' + self.game;
       status.value = 'connected';
+      log('Connected as ' + playerName.value);
     } catch (error) {
       if (client && client !== ap) return;
       ap.socket.disconnect();
       client = undefined;
       status.value = 'disconnected';
       message.value = String(error);
+    }
+  }
+
+  async function say(text: string) {
+    const ap = client;
+    if (!ap?.authenticated) return;
+    try {
+      await ap.messages.say(text);
+    } catch {
+      if (client === ap) log('Could not send chat message.', 'error');
     }
   }
 
@@ -124,5 +138,5 @@ export function useHintMode() {
     }
   }
 
-  return { status, wallet, message, busy, playerName, earned, connect, disconnect: () => client?.socket.disconnect(), award, redeem };
+  return { status, wallet, message, busy, playerName, earned, say, connect, disconnect: () => client?.socket.disconnect(), award, redeem };
 }

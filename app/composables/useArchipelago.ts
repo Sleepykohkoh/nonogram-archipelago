@@ -231,8 +231,8 @@ export function useArchipelago() {
     });
 
     // Handle chat messages
-    client.messages.on('message', (content: string) => {
-      addLogMessage(content, 'chat');
+    client.messages.on('message', (text, nodes) => {
+      addLogMessage(nodes.map(node => node.text).join('') || text, 'chat');
     });
 
     // Handle disconnection
@@ -706,6 +706,7 @@ export function useArchipelago() {
     status,
     lastMessage,
     messageLog,
+    addLogMessage,
     slotData,
     deathLinkEnabled,
     goalCompleted,
