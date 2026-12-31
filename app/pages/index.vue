@@ -1173,11 +1173,8 @@
     if (pressed(4)) navigation.value = !navigation.value;
     if (held(5)) countCell();
     if (dr || dc) moveCursor(dr, dc);
-    if (held(5)) {
-      countCell();
-      return;
-    }
-    if (pressed(6) || pressed(7)) return rewind(pressed(6));
+    if (held(5)) countCell();
+    else if (pressed(6) || pressed(7)) return rewind(pressed(6));
     const actions = [[a, 'fill'], [b, 'x'], [3, 'maybe'], [2, 'erase']] as const;
     for (const [key, mode] of actions) {
       const paint = (dr || dc) && effectiveDragPainting.value && held(key);
@@ -1219,10 +1216,6 @@
     if (measuring) countCell(r, c);
   }
 
-  function mouseCell(r: number, c: number, mode: 'fill' | 'x' | 'maybe' | 'erase') {
-    if (keyboard.mouseCount() || counted.size) return;
-    handleCellChange(r, c, mode);
-  }
   watch(padConnected, connected => {
     if (!connected) {
       if (panel.value !== 'help') panel.value = null;
@@ -1993,7 +1986,7 @@
                   :disabled="gameOver && !solved"
                   @hover="mouseCursor"
                   @leave="overGrid = false"
-                  @cell="mouseCell"
+                  @cell="handleCellChange"
                 />
                 <div v-else class="flex items-center justify-center" style="width: 300px; height: 300px">
                   <p class="text-neutral-400">{{ $t('board.loading') }}</p>

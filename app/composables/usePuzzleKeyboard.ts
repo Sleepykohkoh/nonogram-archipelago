@@ -31,7 +31,8 @@ export function usePuzzleKeyboard(
     handle({
       dr, dc, switchLayout: false,
       pressed: i => i === button,
-      held: i => (i === 5 && counting) || [...keys].some(k => actions[k] === i),
+      held: i => (i === 5 && counting) || [...keys].some(k =>
+        actions[k] === i && !(k === 'KeyC' && counting && !keys.has('KeyE'))),
     });
   }
 
@@ -50,7 +51,7 @@ export function usePuzzleKeyboard(
     if (e.repeat && (!move || !keys.has(key))) return;
     keys.add(key);
     // C is both Fill and the mouse ruler. Wait for release or movement to decide.
-    if (key === 'KeyC') {
+    if (key === 'KeyC' && !keys.has('KeyE')) {
       pendingFill = !counting;
       if (pendingFill && overGrid()) {
         holdTimer = window.setTimeout(() => {
@@ -78,7 +79,7 @@ export function usePuzzleKeyboard(
   }
 
   function mouseCount() {
-    if (!keys.has('KeyC')) return counting;
+    if (!keys.has('KeyC') || keys.has('KeyE')) return counting;
     cancelFill();
     counting = true;
     return true;

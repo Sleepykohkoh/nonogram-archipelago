@@ -593,9 +593,15 @@
               @touchstart="(e) => onPointerDown(e as TouchEvent, Math.floor((idx - 1) / cols), (idx - 1) % cols)"
             >
               <span v-if="counted?.has(idx - 1)"
-                class="cell-count pointer-events-none flex items-center justify-center w-full h-full font-bold tabular-nums"
+                class="cell-count relative pointer-events-none flex items-center justify-center w-full h-full font-bold tabular-nums"
                 :style="{ fontSize: Math.min(52, cellSize * (counted.size > 99 ? 0.42 : 0.58)) + 'px' }"
-              >{{ counted.get(idx - 1) }}</span>
+              >
+                {{ counted.get(idx - 1) }}
+                <span v-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'x'"
+                  class="count-mark absolute leading-none" style="color: var(--color-grid-x-mark)">✕</span>
+                <span v-else-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'maybe'"
+                  class="count-mark absolute leading-none">?</span>
+              </span>
               <span
                 v-else-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'x' || shouldAutoX(Math.floor((idx - 1) / cols), (idx - 1) % cols)"
                 class="cell-mark font-bold"
@@ -640,8 +646,17 @@
   line-height: 1;
 }
 .cell-count {
-  background: var(--board-count);
-  color: var(--board-count-text);
+  color: var(--board-count);
+  -webkit-text-stroke: max(2px, 0.1em) var(--board-count-outline);
+  paint-order: stroke fill;
+}
+.count-mark {
+  top: 6%;
+  right: 6%;
+  font-size: max(7px, calc(var(--cell) * 0.3));
+  color: var(--board-mark);
+  -webkit-text-stroke: 0;
+  text-shadow: 0 0 2px var(--board-empty);
 }
 .board-cursor {
   position: relative;

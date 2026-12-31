@@ -55,7 +55,7 @@ export function useBoardColors() {
     return {
       '--board-empty': c.empty, '--board-cursor': c.cursor, '--board-mark': c.mark,
       '--board-navigation': c.navigation, '--board-count': c.count,
-      '--board-count-text': countLightness > 145 ? '#000' : '#fff',
+      '--board-count-outline': countLightness > 145 ? '#000' : '#fff',
       '--board-guide': `color-mix(in srgb, ${c.guide} ${strength.value}%, transparent)`,
       '--color-grid-cell-filled': c.fill, '--color-grid-line-thin': c.grid,
       '--color-grid-line-thick': `color-mix(in srgb, ${c.grid}, ${c.clue})`,
