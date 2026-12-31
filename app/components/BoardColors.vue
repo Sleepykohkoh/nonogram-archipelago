@@ -8,7 +8,7 @@
   const labels = {
     empty: 'Background', fill: 'Fill', grid: 'Grid', guide: 'Guides', cursor: 'Cursor',
     cross: 'Cross', auto: 'Auto cross', clue: 'Clues', complete: 'Completed', navigation: 'Navigation',
-    mark: 'Question mark', mistake: 'Mistakes', count: 'Count',
+    mark: 'Diamond Mark', mistake: 'Mistakes', count: 'Count',
   };
   const sample: Mark[][] = [
     ['x', 'fill', 'empty', 'fill', 'x'],

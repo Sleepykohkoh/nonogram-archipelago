@@ -1702,7 +1702,7 @@
           <dt>WASD / arrows</dt><dd>Move cursor</dd>
           <dt>C / Enter / left click</dt><dd>Fill</dd>
           <dt>F / ] / right click</dt><dd>Cross</dd>
-          <dt>R / [ / middle click</dt><dd>Mark ?</dd>
+          <dt>R / [ / middle click</dt><dd>Mark ◇</dd>
           <dt>Shift + click</dt><dd>Erase</dd>
           <dt>Q</dt><dd>Toggle blue clues</dd>
           <dt>Hold E + move</dt><dd>Count with keys</dd>
@@ -1714,7 +1714,7 @@
         <dl v-if="padConnected" class="grid grid-cols-2 gap-y-2">
           <dt>D-pad / left stick</dt><dd>Move cursor</dd>
           <dt>A / B</dt><dd>Fill / cross</dd>
-          <dt>{{ switchPad ? 'X / Y' : 'Y / X' }}</dt><dd>Mark ? / erase</dd>
+          <dt>{{ switchPad ? 'X / Y' : 'Y / X' }}</dt><dd>Mark ◇ / erase</dd>
           <dt>L / LB</dt><dd>Toggle blue clues</dd>
           <dt>Hold R / RB</dt><dd>Count cells</dd>
           <dt>Triggers or right stick</dt><dd>Undo / redo edits</dd>
@@ -2087,9 +2087,9 @@
                 style="width: 96px; height: 96px"
                 :class="mobileCellMode === 'fill' ? 'bg-lime-600 active:bg-lime-500' : mobileCellMode === 'x' ? 'bg-red-600 active:bg-red-500' : 'bg-sky-700 active:bg-sky-600'"
                 @click="applyCursor()"
-                :aria-label="mobileCellMode === 'fill' ? $t('aria.fillSelected') : $t('aria.crossSelected')"
+                :aria-label="mobileCellMode === 'fill' ? $t('aria.fillSelected') : mobileCellMode === 'maybe' ? $t('aria.maybeMode') : $t('aria.crossSelected')"
               >
-                <span v-if="mobileCellMode === 'fill'">&#9632;</span><span v-else-if="mobileCellMode === 'x'">&#10005;</span><span v-else>?</span>
+                <span v-if="mobileCellMode === 'fill'">&#9632;</span><span v-else-if="mobileCellMode === 'x'">&#10005;</span><span v-else>◇</span>
               </button>
             </div>
             <div class="flex items-end justify-center gap-5">
@@ -2097,7 +2097,7 @@
                 <span class="text-xs text-neutral-400">{{ $t('controls.mode') }}</span>
                 <div class="flex items-center">
                   <button type="button" class="px-3 py-2 rounded-l border border-neutral-700 text-lg" :class="mobileCellMode === 'fill' ? 'bg-lime-600 text-white' : 'bg-neutral-800 text-neutral-300'" @click="mobileCellMode = 'fill'" :aria-label="$t('aria.fillMode')">&#9632;</button>
-                  <button type="button" class="px-3 py-2 border border-l-0 border-neutral-700 text-lg" :class="mobileCellMode === 'maybe' ? 'bg-sky-700 text-white' : 'bg-neutral-800 text-neutral-300'" @click="mobileCellMode = 'maybe'" :aria-label="$t('aria.maybeMode')">?</button>
+                  <button type="button" class="px-3 py-2 border border-l-0 border-neutral-700 text-lg" :class="mobileCellMode === 'maybe' ? 'bg-sky-700 text-white' : 'bg-neutral-800 text-neutral-300'" @click="mobileCellMode = 'maybe'" :aria-label="$t('aria.maybeMode')">◇</button>
                   <button type="button" class="px-3 py-2 rounded-r border border-l-0 border-neutral-700 text-lg" :class="mobileCellMode === 'x' ? 'bg-red-600 text-white' : 'bg-neutral-800 text-neutral-300'" @click="mobileCellMode = 'x'" :aria-label="$t('aria.xMode')">&#10005;</button>
                 </div>
               </div>

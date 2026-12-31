@@ -156,7 +156,7 @@
     } else {
       const erase = (e as PointerEvent).shiftKey;
       if (erase) mode = 'erase';
-      else if ((e as PointerEvent).button === 1) mode = 'maybe'; // middle click = "?" template
+      else if ((e as PointerEvent).button === 1) mode = 'maybe'; // middle click = diamond mark
       else if ((e as PointerEvent).button === 2) mode = 'x';
       else mode = 'fill';
     }
@@ -509,7 +509,8 @@
       </div>
 
       <!-- board (grid: rows x cols) -->
-      <div class="overflow-hidden">
+      <!-- The top-row counter extends into the clue area. -->
+      <div class="min-w-0 min-h-0">
         <div class="relative p-2">
           <!-- SVG Grid overlay (pixel-perfect) -->
           <svg
@@ -602,7 +603,6 @@
             >
               <span v-if="counted?.size && counted.get(idx - 1) === counted.size"
                 class="cell-count pointer-events-none tabular-nums"
-                :class="{ below: idx <= cols || (idx <= (rows - 1) * cols && counted.has(idx - 1 - cols)) }"
               >{{ counted.size }}</span>
               <span
                 v-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'x' || shouldAutoX(Math.floor((idx - 1) / cols), (idx - 1) % cols)"
@@ -621,8 +621,9 @@
               </span>
               <span
                 v-else-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'maybe'"
-                class="cell-mark font-bold" style="color: var(--board-mark)"
-              >?</span>
+                class="cell-mark diamond-mark pointer-events-none"
+                role="img" aria-label="Diamond mark"
+              />
             </button>
           </div>
         </div>
@@ -661,14 +662,20 @@
   font-size: clamp(10px, calc(var(--cell) * 0.42), 56px);
   line-height: 1.4;
 }
-.cell-count.below {
-  top: 100%;
-  bottom: auto;
+.diamond-mark {
+  width: 43%;
+  height: 43%;
+  border: max(1px, calc(var(--cell) * 0.09)) solid var(--board-mark);
+  border-radius: 28%;
+  transform: rotate(45deg);
 }
 .count-start,
 .board-cursor {
   position: relative;
   z-index: 3;
+}
+.board-cursor {
+  z-index: 4;
 }
 .count-start::after,
 .board-cursor::after {

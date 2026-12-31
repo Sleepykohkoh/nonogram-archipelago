@@ -176,7 +176,7 @@
     "moveRight": "Move right",
     "moveDown": "Move down",
     "fillMode": "Fill mode",
-    "maybeMode": "Maybe (template) mode",
+    "maybeMode": "Diamond mark mode",
     "xMode": "X mode",
     "useRandomSolve": "Use a random cell solve",
     "fillSelected": "Fill selected cell",
