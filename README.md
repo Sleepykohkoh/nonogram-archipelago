@@ -2,6 +2,12 @@
 
 A web-based Nonogram (Picross) puzzle game with [Archipelago](https://archipelago.gg/) multiworld randomizer integration.
 
+## Board colors
+
+Open Settings → Board colors for a live preview. Choose Midnight, Contrast, Ocean or Paper. Follow app theme maps Dark to Midnight and Max Contrast to Contrast. Customize individual colors per preset and use the strength slider to adjust the row and column guides separately. The browser remembers your choices.
+
+While paused, press Y on Xbox or Steam Controller, X on Switch or R on the keyboard to cycle presets. Reset colors restores the active preset and the default guide strength.
+
 ## Keyboard and mouse
 
 | Action | Keyboard | Mouse |

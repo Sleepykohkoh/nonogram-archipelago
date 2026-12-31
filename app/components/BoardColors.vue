@@ -1,0 +1,68 @@
+<script setup lang="ts">
+  import { boardPresets, type useBoardColors } from '~/composables/useBoardColors';
+  import type { UnwrapRef } from 'vue';
+  import type { Mark } from '~/utils/nonogram';
+
+  defineProps<{ board: UnwrapRef<ReturnType<typeof useBoardColors>> }>();
+  const guides = defineModel<boolean>({ required: true });
+  const labels = {
+    empty: 'Background', fill: 'Fill', grid: 'Grid', guide: 'Guides', cursor: 'Cursor',
+    cross: 'Cross', auto: 'Auto cross', clue: 'Clues', complete: 'Completed', navigation: 'Navigation',
+    mark: 'Question mark', mistake: 'Mistakes', count: 'Count',
+  };
+  const sample: Mark[][] = [
+    ['x', 'fill', 'empty', 'fill', 'x'],
+    ['empty', 'fill', 'empty', 'empty', 'maybe'],
+    ['empty', 'empty', 'fill', 'fill', 'empty'],
+  ];
+</script>
+
+<template>
+  <section class="rounded-md bg-neutral-800/30 p-3 space-y-3 text-xs text-neutral-200">
+    <div class="flex justify-between items-center">
+      <h3 class="font-semibold text-sm">Board colors</h3>
+      <button class="underline text-neutral-300" @click="board.reset()">Reset colors</button>
+    </div>
+    <div class="grid grid-cols-2 gap-1.5">
+      <button v-for="(palette, name) in boardPresets" :key="name"
+        class="rounded border px-2 py-2 flex gap-1.5 items-center"
+        :class="board.active === name ? 'border-sky-300 bg-sky-400/10' : 'border-neutral-600'"
+        :aria-pressed="board.active === name" @click="board.preset = String(name)">
+        <span class="flex shrink-0 rounded-sm overflow-hidden border border-neutral-600" aria-hidden="true">
+          <span v-for="color in [palette.empty, palette.fill, palette.cursor]" :key="color" class="w-2 h-3" :style="{background: color}" />
+        </span>
+        {{ name }}
+      </button>
+    </div>
+    <label class="flex items-center gap-2">
+      <input type="checkbox" class="checkbox-field" :checked="board.preset === 'Theme'"
+        @change="board.preset = board.preset === 'Theme' ? board.active : 'Theme'" />
+      Follow app theme
+    </label>
+    <div class="flex justify-center pointer-events-none" inert>
+      <NonogramBoard preview :style="board.style" :rows="3" :cols="5" :row-clues="[[1,1],[2],[2]]"
+        :col-clues="[[1],[2],[2],[1,1],[1]]" :player="sample" :cursor-row="1" :cursor-col="2"
+        :highlight-lines="guides" :grey-completed-hints="true" :is-row-clue-complete="r => r === 0"
+        :counted="new Map([[10, 1], [11, 2]])" />
+    </div>
+    <label class="flex items-center gap-2">
+      <input v-model="guides" type="checkbox" class="checkbox-field" />
+      Row and column guides
+    </label>
+    <label class="flex gap-2 items-center">
+      Strength
+      <input class="min-w-0 flex-1 accent-sky-400" type="range" min="0" max="55" v-model.number="board.strength" :disabled="!guides" />
+      <span class="tabular-nums">{{ board.strength }}%</span>
+    </label>
+    <details>
+      <summary class="cursor-pointer font-medium">Customize {{ board.active }}</summary>
+      <div class="mt-3 grid grid-cols-2 gap-x-2 gap-y-2">
+        <label v-for="(label, key) in labels" :key="key" class="flex gap-1.5 items-center">
+          <input type="color" class="w-7 h-6 shrink-0 bg-transparent cursor-pointer"
+            :value="board.colors[key]" @input="board.change(key, ($event.target as HTMLInputElement).value)" />
+          {{ label }}
+        </label>
+      </div>
+    </details>
+  </section>
+</template>

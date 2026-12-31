@@ -4,6 +4,7 @@
   import type { Cell, Mark } from '~/utils/nonogram';
 
   const props = defineProps<{
+    preview?: boolean;
     rows: number;
     cols: number;
     rowClues: number[][];
@@ -118,6 +119,7 @@
   // (cells + clues, both axes) stays visible without scrolling, whatever the grid size.
   const CELL_FLOOR = 6;
   const cellSize = computed(() => {
+    if (props.preview) return 24;
     const count = Math.max(props.rows, props.cols);
     const desktop = windowWidth.value >= 1024;
 
@@ -418,7 +420,7 @@
 <template>
   <div
     ref="rootEl"
-    class="select-none relative"
+    class="select-none relative board-surface"
     :style="{
       '--cell': `${cellSize}px`,
       display: 'inline-block',
@@ -544,7 +546,7 @@
         <div class="relative p-2">
           <!-- SVG Grid overlay (pixel-perfect) -->
           <svg
-            class="pointer-events-none absolute"
+            class="pointer-events-none absolute z-[2]"
             :style="{
               left: `${padPx}px`,
               top: `${padPx}px`,
@@ -606,7 +608,7 @@
               :key="idx"
               class="flex items-center justify-center transition active:scale-[0.98]"
               :class="{
-                'ring-2 ring-inset ring-amber-400 relative z-10':
+                'board-cursor':
                   cursorRow === Math.floor((idx - 1) / cols) && cursorCol === (idx - 1) % cols,
               }"
               :style="{
@@ -619,10 +621,8 @@
                   }
                   const v = playerRow[c];
                   const wrongFill = isWrongFill(r, c);
-                  const autoXing = shouldAutoX(r, c);
 
                   if (wrongFill) return `var(--color-grid-mistake-bg)`;
-                  if (autoXing) return `var(--color-grid-cell-hover)`;
                   if (v === 'fill') return `var(--color-grid-cell-filled)`;
                   return 'transparent';
                 })(),
@@ -633,12 +633,12 @@
               @touchstart="(e) => onPointerDown(e as TouchEvent, Math.floor((idx - 1) / cols), (idx - 1) % cols)"
             >
               <span v-if="counted?.has(idx - 1)"
-                class="pointer-events-none flex items-center justify-center w-full h-full bg-cyan-950/90 text-cyan-100 font-bold tabular-nums"
+                class="cell-count pointer-events-none flex items-center justify-center w-full h-full font-bold tabular-nums"
                 :style="{ fontSize: Math.min(16, cellSize * (counted.size > 99 ? 0.42 : 0.58)) + 'px' }"
               >{{ counted.get(idx - 1) }}</span>
               <span
                 v-else-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'x' || shouldAutoX(Math.floor((idx - 1) / cols), (idx - 1) % cols)"
-                class="text-sm font-bold"
+                class="cell-mark font-bold"
                 :style="{
                   color: (() => {
                     const r = Math.floor((idx - 1) / cols);
@@ -653,7 +653,7 @@
               </span>
               <span
                 v-else-if="player[Math.floor((idx - 1) / cols)]?.[(idx - 1) % cols] === 'maybe'"
-                class="text-sm font-bold text-sky-300/80"
+                class="cell-mark font-bold" style="color: var(--board-mark)"
               >?</span>
             </button>
           </div>
@@ -667,16 +667,43 @@
 </template>
 
 <style scoped>
+.board-surface {
+  background: var(--board-empty);
+  border-radius: 5px;
+  isolation: isolate;
+}
+.cell-mark {
+  font-size: clamp(6px, calc(var(--cell) * 0.62), 23px);
+  line-height: 1;
+}
+.cell-count {
+  background: var(--board-count);
+  color: var(--board-count-text);
+}
+.board-cursor {
+  position: relative;
+  z-index: 3;
+}
+.board-cursor::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border: clamp(1px, calc(var(--cell) * 0.10), 4px) solid var(--board-cursor);
+  box-shadow: inset 0 0 0 1px #050505, 0 0 0 1px #050505;
+}
 .nav-clue {
-  color: #38bdf8 !important;
+  color: var(--board-navigation) !important;
   font-weight: 700;
 }
 .xhair-clue {
-  font-weight: 600;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .xhair-strip {
   position: absolute;
-  background: rgba(251, 191, 36, 0.13);
+  background: var(--board-guide);
   pointer-events: none;
   z-index: 0;
 }

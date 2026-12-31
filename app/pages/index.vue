@@ -212,7 +212,8 @@
   const checkPulse = ref(false);
   const autoX = ref(true);
   const greyCompletedHints = ref(true);
-  const highlightLines = ref(true); // Highlight active row/column + clues (D-pad cursor and mouse hover)
+  const boardColors = reactive(useBoardColors());
+  const highlightLines = usePersistentRef('board_guides', true); // Highlight active row/column + clues (D-pad cursor and mouse hover)
   const showDebugGrid = ref(false);
   // Debug: simulate Archipelago slot_data options without generating a seed
   const simAutoX = ref(true);
@@ -1099,6 +1100,7 @@
     }
     if (panel.value) {
       if (pressed(b)) panel.value = null;
+      else if (pressed(3) && panel.value === 'pause') boardColors.cycle();
       else if (panel.value === 'pause' && hintConnected.value) {
         if (pressed(a)) void hints.redeem(selectedReward.value);
         else rewardIndex.value = (rewardIndex.value + (dc || dr) + rewards.length) % rewards.length;
@@ -1630,6 +1632,9 @@
         <p role="status">{{ hints.message }}</p>
       </template>
       <p v-else>Archipelago stays connected while the puzzle is paused.</p>
+      <button v-if="panel === 'pause'" class="btn-secondary w-full" @click="boardColors.cycle()">
+        {{ padConnected ? (switchPad ? 'X' : 'Y') : 'R' }} · Board colors · {{ boardColors.active }}
+      </button>
       <button type="button" class="btn-secondary w-full" @click="panel = null">{{ padConnected ? 'B' : 'Esc' }} · Resume</button>
     </div>
   </div>
@@ -1882,6 +1887,7 @@
                   :navigation="navigation"
                   :cursor-row="isMobile || cursorActive ? cursorR : -1"
                   :cursor-col="isMobile || cursorActive ? cursorC : -1"
+                  :style="boardColors.style"
                   :highlight-lines="highlightLines"
                   :reserved-bottom="controlsReserve"
                   :disabled="gameOver && !solved"
@@ -2285,6 +2291,7 @@
                   <LanguageSwitcher />
                   <ThemePicker />
                 </div>
+                <BoardColors v-model="highlightLines" :board="boardColors" />
               </section>
 
               <!-- Archipelago Mode Indicator -->
