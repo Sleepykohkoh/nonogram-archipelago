@@ -262,10 +262,13 @@
   const autoX = ref(true);
   const greyCompletedHints = ref(true);
   const boardColors = reactive(useBoardColors());
+  const clueSize = usePersistentRef('clue_font_size', 100);
+  const uiSize = usePersistentRef('ui_font_size', 100);
   useHead(() => ({
     bodyAttrs: {
       'data-palette': boardColors.active,
       style: {
+        '--ui-scale': String(uiSize.value / 100),
         '--ui-bg': boardColors.colors.empty,
         '--ui-text': boardColors.colors.clue,
         '--ui-accent': boardColors.colors.cursor,
@@ -2020,6 +2023,7 @@
                   v-if="isClientReady"
                   :rows="rows"
                   :cols="cols"
+                  :clue-size="clueSize"
                   :row-clues="rowClueNumbers"
                   :col-clues="colClueNumbers"
                   :player="player"
@@ -2477,7 +2481,23 @@
                   <LanguageSwitcher />
                   <ThemePicker @select="boardColors.preset = 'Theme'" />
                 </div>
-                <BoardColors v-model="highlightLines" :board="boardColors" />
+                <div class="space-y-3 rounded-md bg-neutral-800/30 p-3 text-xs">
+                  <div class="flex items-center justify-between gap-2">
+                    <h3 class="font-semibold text-sm">Text Size</h3>
+                    <button type="button" class="text-cyan-300" @click="clueSize = uiSize = 100">Reset</button>
+                  </div>
+                  <div>
+                    <div class="flex justify-between gap-2"><label for="clue-size">Clue Size</label><output for="clue-size">{{ clueSize }}%</output></div>
+                    <input id="clue-size" type="range" min="75" max="150" step="5" v-model.number="clueSize"
+                      :aria-valuetext="clueSize + '%'" class="block mt-1 w-full cursor-pointer accent-cyan-300" />
+                  </div>
+                  <div>
+                    <div class="flex justify-between gap-2"><label for="ui-size">UI Text Size</label><output for="ui-size">{{ uiSize }}%</output></div>
+                    <input id="ui-size" type="range" min="80" max="130" step="5" v-model.number="uiSize"
+                      :aria-valuetext="uiSize + '%'" class="block mt-1 w-full cursor-pointer accent-cyan-300" />
+                  </div>
+                </div>
+                <BoardColors v-model="highlightLines" :board="boardColors" :clue-size="clueSize" />
               </section>
 
               <!-- Archipelago Mode Indicator -->
@@ -3159,10 +3179,10 @@
     <!-- Bottom status bar -->
     <footer class="shrink-0 border-t border-neutral-700/50 bg-neutral-950/90 backdrop-blur-lg">
       <div class="px-3 sm:px-6 py-2">
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-x-3">
           <!-- Left side: Status indicator and controls info -->
-          <div class="flex items-center gap-2 sm:gap-4 shrink-0">
-            <div class="status-indicator shrink-0">
+          <div class="flex flex-wrap items-center gap-2 sm:gap-4 max-w-full shrink-0">
+            <div class="status-indicator flex-wrap">
               <span class="status-dot" :class="statusMeta.dot"></span>
               <span class="text-neutral-400 font-medium">{{ hintMode ? 'Hint Mode' : $t('tabs.archipelago') }}</span>
               <span :class="statusMeta.text" class="font-semibold">{{ hintConnected ? hints.wallet.points + ' pts' : statusMeta.label }}</span>
@@ -3177,7 +3197,7 @@
           </div>
 
           <!-- Right side: Latest item message (sent or received) and version -->
-          <div class="flex-1 min-w-0 text-xs text-neutral-400 flex justify-end items-center gap-3">
+          <div class="min-w-0 text-xs text-neutral-400 flex sm:flex-1 justify-end items-center gap-3" :class="{ 'basis-full sm:basis-auto': latestItemMessage }">
             <button
               v-if="latestItemMessage"
               :key="latestItemMessage"

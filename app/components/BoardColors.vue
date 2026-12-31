@@ -3,7 +3,7 @@
   import type { UnwrapRef } from 'vue';
   import type { Mark } from '~/utils/nonogram';
 
-  defineProps<{ board: UnwrapRef<ReturnType<typeof useBoardColors>> }>();
+  defineProps<{ clueSize: number; board: UnwrapRef<ReturnType<typeof useBoardColors>> }>();
   const guides = defineModel<boolean>({ required: true });
   const labels = {
     empty: 'Background', fill: 'Fill', grid: 'Grid', guide: 'Guides', cursor: 'Cursor',
@@ -23,7 +23,7 @@
       <h3 class="font-semibold text-sm">Theme Colors</h3>
       <button class="underline text-neutral-300" @click="board.reset()">Reset Colors</button>
     </div>
-    <div class="grid grid-cols-2 gap-1.5">
+    <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8em),1fr))] gap-1.5">
       <button v-for="(palette, name) in boardPresets" :key="name"
         class="rounded border px-2 py-2 flex gap-1.5 items-center"
         :class="board.active === name ? 'border-sky-300 bg-sky-400/10' : 'border-neutral-600'"
@@ -40,7 +40,7 @@
       Follow App Theme
     </label>
     <div class="flex justify-center pointer-events-none" inert>
-      <NonogramBoard preview :style="board.style" :rows="3" :cols="5" :row-clues="[[1,1],[2],[2]]"
+      <NonogramBoard preview :clue-size="clueSize" :style="board.style" :rows="3" :cols="5" :row-clues="[[1,1],[2],[2]]"
         :col-clues="[[1],[2],[2],[1,1],[1]]" :player="sample" :cursor-row="1" :cursor-col="2"
         :highlight-lines="guides" :grey-completed-hints="true"
         :counted="new Map([[5, 1], [6, 2], [7, 3]])" />
@@ -56,7 +56,7 @@
     </label>
     <details>
       <summary class="cursor-pointer font-medium">Customize {{ board.active }}</summary>
-      <div class="mt-3 grid grid-cols-2 gap-x-2 gap-y-2">
+      <div class="mt-3 grid grid-cols-[repeat(auto-fit,minmax(min(100%,8em),1fr))] gap-2">
         <label v-for="(label, key) in labels" :key="key" class="flex gap-1.5 items-center">
           <input type="color" class="w-7 h-6 shrink-0 bg-transparent cursor-pointer"
             :value="board.colors[key]" @input="board.change(key, ($event.target as HTMLInputElement).value)" />

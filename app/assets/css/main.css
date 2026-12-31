@@ -461,6 +461,16 @@ button:disabled {
 /* Keep the puzzle, panels, and teleported menus on the same palette. */
 body[data-palette] {
   color-scheme: dark;
+  /* Scale typography without changing rem-based controls or board geometry. */
+  --text-base: calc(1rem * var(--ui-scale, 1));
+  --text-2xs: calc(var(--text-base) * 0.8125);
+  --text-xs: calc(var(--text-base) * 0.875);
+  --text-sm: calc(var(--text-base) * 0.9375);
+  --text-lg: calc(var(--text-base) * 1.125);
+  --text-xl: calc(var(--text-base) * 1.25);
+  --text-2xl: calc(var(--text-base) * 1.5);
+  --text-3xl: calc(var(--text-base) * 1.875);
+  font-size: var(--text-base);
   background: var(--ui-bg);
   color: var(--ui-text);
   --color-neutral-950: var(--ui-bg);

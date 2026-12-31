@@ -5,6 +5,7 @@
 
   const props = defineProps<{
     preview?: boolean;
+    clueSize?: number;
     rows: number;
     cols: number;
     rowClues: number[][];
@@ -89,26 +90,24 @@
   const xhairOn = computed(() => (props.highlightLines ?? true) && xRow.value >= 0 && xCol.value >= 0);
 
   const CELL_FLOOR = 6;
-  const cellSize = computed(() => {
-    if (props.preview) return 24;
-    // Reserve the grid padding and the gap between the clues and cells.
-    const availW = (props.availableWidth ?? 0) - 24;
-    const availH = (props.availableHeight ?? 0) - 24;
-
-    // Width fit: account for the left row-clue gutter (max of its fixed-min and cell-scaled size).
-    const byWidth = Math.min(
-      availW / (props.cols + 0.6 * rowDepth.value),
-      (availW - 16 * rowDepth.value) / props.cols,
-    );
-    // Height fit: account for the top col-clue header.
-    const byHeight = Math.min(
-      availH / (props.rows + 0.5 * colDepth.value),
-      (availH - 14 * colDepth.value) / props.rows,
-    );
-
-    const ideal = Math.floor(Math.min(byWidth, byHeight));
-    return Math.max(CELL_FLOOR, ideal);
+  // Fit the cells and clue gutters together so larger numbers never overlap.
+  const layout = computed(() => {
+    const width = (props.availableWidth ?? 0) - 24;
+    const height = (props.availableHeight ?? 0) - 24;
+    const scale = (props.clueSize ?? 100) / 100;
+    let cell = props.preview ? 24 : Math.max(CELL_FLOOR, Math.floor(Math.min(width / props.cols, height / props.rows)));
+    for (;; cell--) {
+      const font = Math.min(cell * 0.8, Math.min(40, Math.max(12, cell * 0.42)) * scale);
+      const rowStep = Math.max(16, cell * 0.6, font * 1.3);
+      const colStep = Math.max(14, cell * 0.5, font * 1.15);
+      if (props.preview || cell === CELL_FLOOR ||
+          (cell * props.cols + rowStep * rowDepth.value <= width &&
+           cell * props.rows + colStep * colDepth.value <= height)) {
+        return { cell, font, rowStep, colStep };
+      }
+    }
   });
+  const cellSize = computed(() => layout.value.cell);
 
   const groupSize = 5;
   const padPx = 8; // matches p-2 = 0.5rem = 8px
@@ -192,7 +191,7 @@
     xhairH.value = { left: '0px', top: `${cy}px`, width: `${width}px`, height: `${cs}px` };
   }
   watch(
-    [xRow, xCol, cellSize, xhairOn, cursorGuides, rowDepth, colDepth, () => props.rows, () => props.cols],
+    [xRow, xCol, layout, xhairOn, cursorGuides, rowDepth, colDepth, () => props.rows, () => props.cols],
     () => void nextTick(measureXhair),
     { immediate: true },
   );
@@ -306,6 +305,7 @@
     class="select-none relative board-surface"
     :class="{ 'cursor-guides': cursorGuides }"
     :style="{
+      '--clue-font': layout.font + 'px',
       '--cell': `${cellSize}px`,
       display: 'inline-block',
       minWidth: 'max-content',
@@ -324,8 +324,8 @@
       <div
         class="bg-neutral-950/40 border border-neutral-900 invisible"
         :style="{
-          width: `calc(${rowDepth} * max(16px, ${cellSize * 0.6}px))`,
-          height: `calc(${colDepth} * max(14px, ${cellSize * 0.5}px))`,
+          width: rowDepth * layout.rowStep + 'px',
+          height: colDepth * layout.colStep + 'px',
         }"
       />
 
@@ -335,7 +335,7 @@
           class="grid"
           :style="{
             gridTemplateColumns: `repeat(${cols}, var(--cell))`,
-            gridTemplateRows: `repeat(${colDepth}, minmax(14px, calc(var(--cell) * 0.5)))`,
+            gridTemplateRows: `repeat(${colDepth}, ${layout.colStep}px)`,
           }"
         >
           <template v-for="i in colDepth" :key="`row-${i}`">
@@ -383,7 +383,7 @@
           class="grid"
           :style="{
             gridTemplateRows: `repeat(${rows}, var(--cell))`,
-            gridTemplateColumns: `repeat(${rowDepth}, minmax(16px, calc(var(--cell) * 0.6)))`,
+            gridTemplateColumns: `repeat(${rowDepth}, ${layout.rowStep}px)`,
           }"
         >
           <template v-for="r in rows" :key="`row-${r}`">
@@ -566,8 +566,7 @@
   font-weight: 700;
 }
 .board-clue {
-  /* Leave room for two digits in a column, even on narrow boards. */
-  font-size: clamp(min(12px, var(--cell) * 0.8), var(--cell) * 0.42, 40px);
+  font-size: var(--clue-font);
 }
 .cell-mark {
   font-size: clamp(6px, calc(var(--cell) * 0.62), 90px);
