@@ -3,6 +3,7 @@
   import { useTheme } from '~/composables/useTheme';
   import { themeList } from '~/utils/themes';
 
+  const emit = defineEmits(['select']);
   const { themeId, setThemeById } = useTheme();
 
   const isOpen = ref(false);
@@ -74,7 +75,7 @@
               <button
                 v-for="theme in themeList"
                 :key="theme.id"
-                @click="setThemeById(theme.id)"
+                @click="setThemeById(theme.id); emit('select'); close()"
                 :aria-pressed="themeId === theme.id"
                 class="tp-item w-full text-left px-3 py-2 rounded-md transition-all duration-200 text-sm"
                 :class="themeId === theme.id ? 'tp-item-active font-medium' : ''"

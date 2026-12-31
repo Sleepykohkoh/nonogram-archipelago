@@ -88,28 +88,40 @@ export function computeColClues(solution: Grid<Cell>): Clue[][] {
   return out;
 }
 
-// Only use the visible run lengths and the player's marks. A floating run
-// may belong to several clues, especially when the same number repeats.
-export function completedClues(clues: number[], line: Mark[]): boolean[] {
+export function matchesClues(clues: number[], line: Mark[]): boolean {
   const runs = lineClues(line.map(mark => mark === 'fill' ? 1 : 0));
-  if (runs.length === clues.length && runs.every((run, i) => run.length === clues[i])) {
-    return clues.map(() => true);
+  return runs.length === clues.length && runs.every((run, i) => run.length === clues[i]);
+}
+
+// A clue is complete only if every legal placement of that run is already filled.
+// Memoizing the remaining clue and cell avoids enumerating entire arrangements.
+export function completedClues(clues: number[], line: Mark[]): boolean[] {
+  const none = clues.map(() => false);
+  if (!line.includes('fill')) return none;
+  const done = clues.map(() => true);
+  const memo = clues.map(() => new Map<number, boolean>());
+
+  function fits(i: number, pos: number): boolean {
+    if (i === clues.length) return !line.includes('fill', pos);
+    if (pos >= line.length) return false;
+    const cache = memo[i]!;
+    if (cache.has(pos)) return cache.get(pos)!;
+
+    // Explore both branches even if the first succeeds. Either may leave this clue unfinished.
+    let possible = line[pos] !== 'fill' && fits(i, pos + 1);
+    const end = pos + clues[i]!;
+    if (end <= line.length && line[end] !== 'fill') {
+      const run = line.slice(pos, end);
+      if (!run.includes('x') && fits(i + 1, end + 1)) {
+        possible = true;
+        if (run.some(cell => cell !== 'fill')) done[i] = false;
+      }
+    }
+    cache.set(pos, possible);
+    return possible;
   }
 
-  const done = clues.map(() => false);
-  // From either edge, stop at the first undecided cell or unclosed run.
-  for (const step of [1, -1]) {
-    let cell = step === 1 ? 0 : line.length - 1;
-    for (let i = step === 1 ? 0 : clues.length - 1; i >= 0 && i < clues.length; i += step) {
-      while (line[cell] === 'x') cell += step;
-      const start = cell;
-      while (line[cell] === 'fill') cell += step;
-      if (start === cell || Math.abs(cell - start) !== clues[i]) break;
-      if (line[cell] !== undefined && line[cell] !== 'x') break;
-      done[i] = true;
-    }
-  }
-  return done;
+  return fits(0, 0) ? done : none;
 }
 
 export function isSolved(player: Grid<Mark>, solution: Grid<Cell>): boolean {

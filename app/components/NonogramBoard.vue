@@ -1,6 +1,6 @@
 <script setup lang="ts">
   import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue';
-  import { hasForcedMove } from '~/utils/nonogram';
+  import { completedClues, hasForcedMove } from '~/utils/nonogram';
   import type { Cell, Mark } from '~/utils/nonogram';
 
   const props = defineProps<{
@@ -12,10 +12,8 @@
     player: Mark[][];
     solution?: Cell[][];
     showMistakes?: boolean;
-    autoX?: boolean;
+    isAutoX?: (r: number, c: number) => boolean;
     greyCompletedHints?: boolean;
-    isRowClueComplete?: (rowIndex: number, clueIndex: number) => boolean;
-    isColClueComplete?: (colIndex: number, clueIndex: number) => boolean;
     showDebugGrid?: boolean;
     dragPainting?: boolean;
     isRowHintRevealed?: (rowIndex: number) => boolean;
@@ -280,107 +278,26 @@
   }
 
   function isWrongX(r: number, c: number) {
-    if (!props.showMistakes || !props.solution) return false;
-
-    const isWrong = props.player[r][c] === 'x' && props.solution[r][c] === 1;
-
-    // Debug any X cell that should be wrong
-    if (props.player[r][c] === 'x') {
-      console.log(`Cell [${r},${c}] (row ${r + 1}, col ${c + 1}):`, {
-        playerState: props.player[r][c],
-        solutionState: props.solution[r][c],
-        showMistakes: props.showMistakes,
-        isWrong,
-      });
-    }
-
-    return isWrong;
+    return !!props.showMistakes && props.player[r]?.[c] === 'x' && props.solution?.[r]?.[c] === 1;
   }
 
-  function isColComplete(c: number): boolean {
-    if (!props.solution) return false;
-
-    // Check if all cells in the column match the solution
-    for (let r = 0; r < props.rows; r++) {
-      const shouldBeFilled = props.solution[r][c] === 1;
-      const playerFilled = props.player[r][c] === 'fill';
-
-      if (shouldBeFilled && !playerFilled) return false; // Missing required fill
-      if (!shouldBeFilled && playerFilled) return false; // Wrong fill
-    }
-
-    return true;
+  function shouldAutoX(r: number, c: number) {
+    return props.isAutoX?.(r, c) ?? false;
   }
 
-  function shouldAutoX(r: number, c: number): boolean {
-    if (!props.autoX) return false;
-    if (props.player[r][c] !== 'empty') return false;
-    if (!props.solution) return false;
+  const visibleMarks = computed(() => props.player.map((row, r) =>
+    row.map((mark, c) => shouldAutoX(r, c) ? 'x' as const : mark)));
 
-    // Don't auto-X if this cell should be filled
-    if (props.solution[r][c] === 1) return false;
-
-    // Auto-X if either the row or column is complete
-    return isRowComplete(r) || isColComplete(c);
-  }
-
-  const navigation = computed(() => {
-    if (!props.navigation) return;
-    const marks = props.player.map((row, r) => row.map((m, c) => shouldAutoX(r, c) ? 'x' as const : m));
+  function analyzeLines<T>(analyze: (clues: number[], marks: Mark[]) => T) {
+    const marks = visibleMarks.value;
     return {
-      rows: props.rowClues.map((clues, r) => props.isRowHintRevealed?.(r) !== false && hasForcedMove(clues, marks[r]!)),
-      cols: props.colClues.map((clues, c) => props.isColHintRevealed?.(c) !== false && hasForcedMove(clues, marks.map(row => row[c]!))),
+      rows: props.rowClues.map((clues, r) => props.isRowHintRevealed?.(r) === false ? undefined : analyze(clues, marks[r]!)),
+      cols: props.colClues.map((clues, c) => props.isColHintRevealed?.(c) === false ? undefined : analyze(clues, marks.map(row => row[c]!))),
     };
-  });
-
-  function isRowComplete(r: number): boolean {
-    if (!props.solution) return false;
-
-    // Check if all cells in the row match the solution
-    for (let c = 0; c < props.cols; c++) {
-      const shouldBeFilled = props.solution[r][c] === 1;
-      const playerFilled = props.player[r][c] === 'fill';
-
-      if (shouldBeFilled && !playerFilled) return false; // Missing required fill
-      if (!shouldBeFilled && playerFilled) return false; // Wrong fill
-    }
-
-    return true;
   }
+  const navigation = computed(() => props.navigation ? analyzeLines(hasForcedMove) : undefined);
+  const completed = computed(() => props.greyCompletedHints ? analyzeLines(completedClues) : undefined);
 
-  function isRowPatternComplete(r: number): boolean {
-    if (!props.solution) return false;
-
-    // Get the actual pattern from player
-    const playerRow = props.player[r];
-    const solutionRow = props.solution[r];
-
-    // Check if all required fills are present and no wrong fills
-    for (let c = 0; c < props.cols; c++) {
-      const shouldBeFilled = solutionRow[c] === 1;
-      const playerFilled = playerRow[c] === 'fill';
-
-      if (shouldBeFilled && !playerFilled) return false; // Missing required fill
-      if (!shouldBeFilled && playerFilled) return false; // Wrong fill
-    }
-
-    return true;
-  }
-
-  function isColPatternComplete(c: number): boolean {
-    if (!props.solution) return false;
-
-    // Check if all required fills are present and no wrong fills
-    for (let r = 0; r < props.rows; r++) {
-      const shouldBeFilled = props.solution[r][c] === 1;
-      const playerFilled = props.player[r][c] === 'fill';
-
-      if (shouldBeFilled && !playerFilled) return false; // Missing required fill
-      if (!shouldBeFilled && playerFilled) return false; // Wrong fill
-    }
-
-    return true;
-  }
 </script>
 
 <template>
@@ -425,14 +342,14 @@
             <div
               v-for="c in cols"
               :key="`col-${c}-r-${i}`"
-              class="flex items-end justify-center board-clue leading-none"
+              class="flex items-center justify-center board-clue leading-none"
               :class="[
                 (() => {
                   const clueArray = colClues[c - 1];
                   if (!clueArray) return 'clue-text-default';
                   const clueIndex = i - 1 - (colDepth - clueArray.length);
                   if (clueIndex >= 0 && clueIndex < clueArray.length) {
-                    const isComplete = props.greyCompletedHints && props.isColHintRevealed?.(c - 1) !== false && props.isColClueComplete?.(c - 1, clueIndex);
+                    const isComplete = completed?.cols[c - 1]?.[clueIndex];
                     return isComplete ? 'clue-text-complete' : 'clue-text-default';
                   }
                   return 'clue-text-default';
@@ -473,14 +390,14 @@
             <div
               v-for="i in rowDepth"
               :key="`row-${r}-c-${i}`"
-              class="flex items-center justify-end pr-1.5 board-clue leading-none"
+              class="flex items-center justify-center board-clue leading-none"
               :class="[
                 (() => {
                   const clueArray = rowClues[r - 1];
                   if (!clueArray) return 'clue-text-default';
                   const clueIndex = i - 1 - (rowDepth - clueArray.length);
                   if (clueIndex >= 0 && clueIndex < clueArray.length) {
-                    const isComplete = props.greyCompletedHints && props.isRowHintRevealed?.(r - 1) !== false && props.isRowClueComplete?.(r - 1, clueIndex);
+                    const isComplete = completed?.rows[r - 1]?.[clueIndex];
                     return isComplete ? 'clue-text-complete' : 'clue-text-default';
                   }
                   return 'clue-text-default';
@@ -643,6 +560,8 @@
   isolation: isolate;
 }
 .board-clue {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, Consolas, monospace;
   font-size: clamp(9px, calc(var(--cell) * 0.34), 32px);
 }
 .cell-mark {

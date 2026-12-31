@@ -2,6 +2,7 @@ import { onMounted, onBeforeUnmount, ref } from 'vue';
 
 export type PuzzleInput = {
   switchLayout: boolean;
+  anyPressed?: boolean;
   dr: number;
   dc: number;
   pressed: (index: number) => boolean;
@@ -82,7 +83,7 @@ export function useGamepad(enabled: () => boolean, handle: (input: PuzzleInput) 
       if (move) repeatAt = now + (next === direction ? 95 : 300);
       direction = next;
       if (move || buttons.some((down, i) => down !== previous[i])) {
-        handle({ switchLayout: /nintendo|switch|joy-con|057e/i.test(pad.id), dr: move ? dr : 0, dc: move ? dc : 0, pressed, held });
+        handle({ anyPressed: buttons.some((down, i) => down && !previous[i]), switchLayout: /nintendo|switch|joy-con|057e/i.test(pad.id), dr: move ? dr : 0, dc: move ? dc : 0, pressed, held });
       }
     }
     previous = buttons;

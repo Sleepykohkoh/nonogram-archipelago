@@ -20,8 +20,8 @@
 <template>
   <section class="rounded-md bg-neutral-800/30 p-3 space-y-3 text-xs text-neutral-200">
     <div class="flex justify-between items-center">
-      <h3 class="font-semibold text-sm">Board colors</h3>
-      <button class="underline text-neutral-300" @click="board.reset()">Reset colors</button>
+      <h3 class="font-semibold text-sm">Theme Colors</h3>
+      <button class="underline text-neutral-300" @click="board.reset()">Reset Colors</button>
     </div>
     <div class="grid grid-cols-2 gap-1.5">
       <button v-for="(palette, name) in boardPresets" :key="name"
@@ -37,12 +37,12 @@
     <label class="flex items-center gap-2">
       <input type="checkbox" class="checkbox-field" :checked="board.preset === 'Theme'"
         @change="board.preset = board.preset === 'Theme' ? board.active : 'Theme'" />
-      Follow app theme
+      Follow App Theme
     </label>
     <div class="flex justify-center pointer-events-none" inert>
       <NonogramBoard preview :style="board.style" :rows="3" :cols="5" :row-clues="[[1,1],[2],[2]]"
         :col-clues="[[1],[2],[2],[1,1],[1]]" :player="sample" :cursor-row="1" :cursor-col="2"
-        :highlight-lines="guides" :grey-completed-hints="true" :is-row-clue-complete="r => r === 0"
+        :highlight-lines="guides" :grey-completed-hints="true"
         :counted="new Map([[5, 1], [6, 2], [7, 3]])" />
     </div>
     <label class="flex items-center gap-2">

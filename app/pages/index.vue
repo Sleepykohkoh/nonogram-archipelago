@@ -3,7 +3,7 @@
   const appVersion = __APP_VERSION__;
 
   import type { PuzzleInput } from '~/composables/useGamepad';
-  import type { Mark } from '~/utils/nonogram';
+  import { matchesClues, type Mark } from '~/utils/nonogram';
   import NonogramBoard from '~/components/NonogramBoard.vue';
   import ThemePicker from '~/components/ThemePicker.vue';
   import LanguageSwitcher from '~/components/LanguageSwitcher.vue';
@@ -36,8 +36,6 @@
     rowClueNumbers,
     colClueNumbers,
     solved,
-    isRowClueComplete,
-    isColClueComplete,
     newRandom,
     clearPlayer,
     autoSolve,
@@ -264,6 +262,17 @@
   const autoX = ref(true);
   const greyCompletedHints = ref(true);
   const boardColors = reactive(useBoardColors());
+  useHead(() => ({
+    bodyAttrs: {
+      'data-palette': boardColors.active,
+      style: {
+        '--ui-bg': boardColors.colors.empty,
+        '--ui-text': boardColors.colors.clue,
+        '--ui-accent': boardColors.colors.cursor,
+        '--ui-guide': boardColors.active === 'Contrast' ? '#ffed48' : boardColors.colors.navigation,
+      },
+    },
+  }));
   const highlightLines = usePersistentRef('board_guides', true); // Highlight active row/column + clues (D-pad cursor and mouse hover)
   const showDebugGrid = ref(false);
   // Debug: simulate Archipelago slot_data options without generating a seed
@@ -317,6 +326,14 @@
   const effectiveShowMistakes = computed(() => showMistakes.value); // Always available, just a preference
   const canPlaceX = computed(() => true); // Always available
   const effectiveAutoX = computed(() => autoX.value); // Always available
+  // Auto-X is a deduction from revealed clues. Scoring still verifies the answer separately.
+  const autoRows = computed(() => rowClueNumbers.value.map((clues, r) =>
+    items.isRowHintRevealed(r) && matchesClues(clues, player.value[r] ?? [])));
+  const autoCols = computed(() => colClueNumbers.value.map((clues, c) =>
+    items.isColHintRevealed(c) && matchesClues(clues, player.value.map(row => row[c] ?? 'empty'))));
+  function isAutoX(r: number, c: number) {
+    return effectiveAutoX.value && player.value[r]?.[c] === 'empty' && !!(autoRows.value[r] || autoCols.value[c]);
+  }
   const effectiveGreyHints = computed(() => greyCompletedHints.value); // Always available
   // On mobile, disable drag painting to prevent grid movement issues
   // Allow drag painting on mobile
@@ -778,14 +795,7 @@
     // Block changing correct cells (can't erase or toggle off correct answers)
     const isCorrectFill = currentState === 'fill' && shouldBeFilled;
     const isCorrectX = currentState === 'x' && !shouldBeFilled;
-    // Auto-X'd cells (empty, shouldn't be filled, in a completed row/col) are already
-    // resolved and were already awarded coins — treat them as locked to prevent double rewards.
-    const isAutoXed =
-      currentState === 'empty' &&
-      !shouldBeFilled &&
-      effectiveAutoX.value &&
-      (completedRows.value.has(r) || completedCols.value.has(c));
-    if (isCorrectFill || isCorrectX || isAutoXed) {
+    if (isCorrectFill || isCorrectX || isAutoX(r, c)) {
       return; // Can't modify already-resolved cells
     }
 
@@ -819,7 +829,9 @@
       }
     } else if (mode === 'x' && newState === 'x') {
       if (!shouldBeFilled) {
-        const coinChecks = awardPuzzleCoins(1); // Correct X
+        // A hidden line can already have awarded this cell without displaying a cross.
+        const credited = effectiveAutoX.value && (completedRows.value.has(r) || completedCols.value.has(c));
+        const coinChecks = credited ? [] : awardPuzzleCoins(1);
         if (coinChecks.length > 0) {
           checkLocations(coinChecks);
         }
@@ -830,37 +842,13 @@
       }
     }
 
-    function awardPuzzleCoins(amount: number) {
-    return hintMode.value ? [] : items.addCoins(amount);
-  }
-
-  // Check for newly completed lines
+    // Check for newly completed lines
     checkLineCompletions();
   }
 
   // Solve a random unsolved cell
   function solveRandomCell() {
     if (!solution.value) return false;
-
-    // Helper function to check if a row is complete
-    const isRowComplete = (r: number): boolean => {
-      for (let c = 0; c < cols.value; c++) {
-        const shouldBeFilled = solution.value[r]?.[c] === 1;
-        const playerFilled = player.value[r]?.[c] === 'fill';
-        if (shouldBeFilled !== playerFilled) return false;
-      }
-      return true;
-    };
-
-    // Helper function to check if a column is complete
-    const isColComplete = (c: number): boolean => {
-      for (let r = 0; r < rows.value; r++) {
-        const shouldBeFilled = solution.value[r]?.[c] === 1;
-        const playerFilled = player.value[r]?.[c] === 'fill';
-        if (shouldBeFilled !== playerFilled) return false;
-      }
-      return true;
-    };
 
     // Find all unsolved cells
     const unsolvedCells: Array<{ r: number; c: number }> = [];
@@ -876,7 +864,7 @@
         const isCorrectlySolved =
           (currentState === 'fill' && shouldBeFilled) ||
           (currentState === 'x' && !shouldBeFilled) ||
-          (currentState === 'empty' && !shouldBeFilled && effectiveAutoX.value && (isRowComplete(r) || isColComplete(c)));
+          (!shouldBeFilled && isAutoX(r, c));
 
         // Only add cells that are NOT correctly solved
         if (!isCorrectlySolved) {
@@ -1104,6 +1092,51 @@
   const counted = reactive(new Map<number, number>());
   const navigation = ref(false);
   const switchPad = ref(false);
+  const lastInput = ref<'pad' | 'desktop' | 'touch'>(navigator.maxTouchPoints ? 'touch' : 'desktop');
+  const usingPad = computed(() => lastInput.value === 'pad');
+  const touchControls = computed(() => isMobile.value && lastInput.value === 'touch');
+  const solvedHidden = ref(false);
+  const gridSizes = [5, 10, 15, 20];
+  const currentSize = computed(() => rows.value === cols.value && gridSizes.includes(rows.value) ? rows.value : 0);
+
+  const nextSize = ref(currentSize.value);
+  watch(solved, done => {
+    solvedHidden.value = false;
+    if (done) {
+      nextSize.value = currentSize.value;
+      resetCursor();
+    }
+  });
+  function nextPuzzle() {
+    if (!items.archipelagoMode.value && nextSize.value && nextSize.value !== currentSize.value) {
+      lockSize.value = true;
+      rows.value = cols.value = nextSize.value;
+    }
+    cursorR.value = cursorC.value = 0;
+    randomize(true);
+  }
+  function desktopInput(event: Event) {
+    lastInput.value = event instanceof PointerEvent && event.pointerType === 'touch' ? 'touch' : 'desktop';
+    if (!(event instanceof KeyboardEvent) || !solved.value || event.repeat) return;
+    if (!event.ctrlKey && !event.metaKey && !event.altKey && !panel.value && boardEnabled() && event.code === 'KeyH' && !document.activeElement?.matches('input, textarea, select, [contenteditable]')) {
+      event.preventDefault();
+      solvedHidden.value = !solvedHidden.value;
+    } else if (solvedHidden.value) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      solvedHidden.value = false;
+    }
+  }
+  onMounted(() => {
+    window.addEventListener('keydown', desktopInput, true);
+    window.addEventListener('pointerdown', desktopInput, true);
+    window.addEventListener('pointermove', desktopInput, true);
+  });
+  onBeforeUnmount(() => {
+    window.removeEventListener('keydown', desktopInput, true);
+    window.removeEventListener('pointerdown', desktopInput, true);
+    window.removeEventListener('pointermove', desktopInput, true);
+  });
   const panel = ref<'pause' | 'help' | null>(null);
   const rewardIndex = ref(0);
   const selectedReward = computed(() => rewards[rewardIndex.value]!);
@@ -1134,6 +1167,7 @@
     resetCursor();
     undo.length = redo.length = 0;
     panel.value = null;
+    solvedHidden.value = false;
   });
   function countCell(r = cursorR.value, c = cursorC.value) {
     const cell = r * cols.value + c;
@@ -1150,7 +1184,7 @@
   }
   let clearingMarks = false;
   function handleInput({ dr, dc, pressed, held, switchLayout }: PuzzleInput) {
-    cursorActive.value = true;
+    cursorActive.value = !solved.value;
     const a = switchLayout ? 1 : 0;
     const b = switchLayout ? 0 : 1;
     if (!held(5)) counted.clear();
@@ -1168,10 +1202,19 @@
       }
       return;
     }
-    if (solved.value || gameOver.value) {
+    if (solved.value) {
+      if (pressed(a)) nextPuzzle();
+      else if (pressed(b) || pressed(3)) solvedHidden.value = true;
+      else if (dc && !items.archipelagoMode.value) {
+        const sizes = currentSize.value ? gridSizes : [0, ...gridSizes];
+        nextSize.value = sizes[(sizes.indexOf(nextSize.value) + dc + sizes.length) % sizes.length]!;
+      }
+      return;
+    }
+    if (gameOver.value) {
       if (pressed(a)) {
         cursorR.value = cursorC.value = 0;
-        randomize(solved.value);
+        randomize();
       }
       return;
     }
@@ -1195,6 +1238,16 @@
     }
   }
   const { connected: padConnected, status: padStatus, steam } = useGamepad(boardEnabled, input => {
+    const active = input.dr || input.dc || input.anyPressed;
+    if (active) lastInput.value = 'pad';
+    if (solvedHidden.value) {
+      if (active) solvedHidden.value = false;
+      return;
+    }
+    if (!usingPad.value) {
+      if (!input.held(5) && !keyboard.mouseCount()) counted.clear();
+      return;
+    }
     switchPad.value = input.switchLayout;
     handleInput(input);
   }, resetCursor);
@@ -1203,7 +1256,7 @@
   watch([solution, panel], keyboard.reset);
 
   function mouseCursor(r: number, c: number) {
-    if (panel.value || !boardEnabled()) return;
+    if (panel.value || solved.value || !boardEnabled()) return;
     const measuring = keyboard.mouseCount() && !solved.value && !gameOver.value;
     if (measuring && overGrid) {
       // Fast pointer motion can skip cells. Include them in the measured span.
@@ -1223,6 +1276,7 @@
 
   watch(padConnected, connected => {
     if (!connected) {
+      if (usingPad.value) lastInput.value = navigator.maxTouchPoints ? 'touch' : 'desktop';
       if (panel.value !== 'help') panel.value = null;
       navigation.value = false;
     }
@@ -1334,9 +1388,9 @@
   /** Keep rows & cols equal */
   const lockSize = ref(rows.value === cols.value);
 
-  const gridSizes = [5, 10, 15, 20];
   function chooseGridSize(event: Event) {
     const select = event.target as HTMLSelectElement;
+    select.blur();
     const size = Number(select.value);
     select.value = String(rows.value === cols.value ? rows.value : 0);
     if (items.archipelagoMode.value || (rows.value === size && cols.value === size)) return;
@@ -1685,6 +1739,9 @@
     </div>
   </div>
 
+  <button v-if="solvedHidden" class="fixed inset-0 z-[80] cursor-pointer" aria-label="Show Puzzle Solved"
+    @click="solvedHidden = false" @auxclick.prevent="solvedHidden = false" @contextmenu.prevent="solvedHidden = false"></button>
+
   <div v-if="panel" role="dialog" aria-modal="true" aria-label="Puzzle menu"
     class="fixed inset-0 z-[70] flex items-center justify-center bg-black/80 p-4" @click.self="panel = null">
     <div class="w-full max-w-md max-h-[90vh] overflow-auto space-y-4 rounded-lg border border-neutral-700 bg-neutral-900 p-5 text-sm text-neutral-200">
@@ -1718,6 +1775,7 @@
           <dt>L / LB</dt><dd>Toggle blue clues</dd>
           <dt>Hold R / RB</dt><dd>Count cells</dd>
           <dt>Triggers or right stick</dt><dd>Undo / redo edits</dd>
+          <dt>Right Stick Click</dt><dd>Help</dd>
           <dt>Menu / + / −</dt><dd>Pause and hints</dd>
         </dl>
       </div>
@@ -1725,14 +1783,14 @@
         <p class="font-semibold text-amber-300">{{ hints.wallet.points }} Hint Points</p>
         <p>← {{ selectedReward.name }} · {{ selectedReward.cost }} pts →</p>
         <button class="btn-primary w-full disabled:opacity-50" :disabled="hints.busy || hints.wallet.points < selectedReward.cost"
-          @click="hints.redeem(selectedReward)">{{ padConnected ? 'A' : 'Enter' }} · Redeem hint</button>
+          @click="hints.redeem(selectedReward)">{{ usingPad ? 'A' : 'Enter' }} · Redeem hint</button>
         <p role="status">{{ hints.message }}</p>
       </template>
       <p v-else>Archipelago stays connected while the puzzle is paused.</p>
       <button v-if="panel === 'pause'" class="btn-secondary w-full" @click="boardColors.cycle()">
-        {{ padConnected ? (switchPad ? 'X' : 'Y') : 'R' }} · Board colors · {{ boardColors.active }}
+        {{ usingPad ? (switchPad ? 'X' : 'Y') : 'R' }} · Theme · {{ boardColors.active }}
       </button>
-      <button type="button" class="btn-secondary w-full" @click="panel = null">{{ padConnected ? 'B' : 'Esc' }} · Resume</button>
+      <button type="button" class="btn-secondary w-full" @click="panel = null">{{ usingPad ? 'B' : 'Esc' }} · Resume</button>
     </div>
   </div>
   <div v-show="!isLoading" :inert="!!panel" class="h-screen bg-neutral-950 text-neutral-100 flex flex-col overflow-hidden">
@@ -1749,7 +1807,6 @@
         </svg>
       </button>
       <span class="text-sm font-semibold text-neutral-100">{{ mobileTabLabel }}</span>
-      <button v-if="activeMobileTab === 'puzzle'" class="text-xs text-neutral-300 underline" @click="panel = 'help'">Controls</button>
 
       <!--
         Archipelago connection state, mobile only. The footer indicator is off-screen on phones, so
@@ -1802,7 +1859,7 @@
         :class="{ 'hidden lg:block': activeMobileTab !== 'puzzle' }"
       >
         <!-- LEFT: board -->
-        <div class="glass-card flex flex-col h-full p-2 sm:p-3 animate-fade-in">
+        <div class="glass-card relative flex flex-col h-full p-2 sm:p-3 animate-fade-in">
           <!-- Status bar: Lives, Coins-->
           <div class="flex flex-wrap items-center justify-between gap-2 mb-1 pb-1 border-b border-neutral-700/50">
             <div class="flex flex-wrap items-center gap-3 sm:gap-6">
@@ -1857,20 +1914,9 @@
             </div>
           </div>
 
-          <div v-if="padConnected" class="mb-2 flex flex-wrap gap-x-3 text-xs text-neutral-300">
-            <span v-if="solved || gameOver" class="text-amber-300">A · Next puzzle</span>
-            <template v-else>
-              <span>A Fill · B Cross · {{ switchPad ? 'X' : 'Y' }} Mark</span>
-              <span :class="{ 'text-sky-400': navigation }">L / LB Navigation</span>
-              <span class="font-semibold text-cyan-300">R / RB Count {{ counted.size || '' }}</span>
-            </template>
-            <button @click="panel = 'help'" class="underline">R3 Help</button>
-          </div>
-          <div
-            v-if="solved"
-            class="mb-4 sm:mb-6 p-3 sm:p-4 rounded-sm border border-accent-500/40 bg-accent-500/10 text-accent-200 celebration-glow animate-slide-up"
-          >
-            <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <div v-if="solved && !solvedHidden" role="dialog" :aria-label="$t('modal.solvedTitle')"
+            class="solved-menu absolute z-30 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[94%] max-w-sm max-h-[90%] overflow-auto rounded-xl border border-neutral-600 bg-neutral-900 p-4 shadow-2xl">
+            <div class="flex flex-col gap-4">
               <div class="flex items-start gap-3">
                 <span class="text-xl sm:text-2xl">🎉</span>
                 <div>
@@ -1933,7 +1979,15 @@
                   </div>
                 </div>
               </div>
-              <button type="button" class="btn-primary text-sm w-full sm:w-auto" @click="randomize(true)">{{ $t('controls.nextPuzzle') }}</button>
+              <div class="flex flex-wrap items-center gap-2 text-sm">
+                <select v-model.number="nextSize" aria-label="Next Puzzle Size" :disabled="items.archipelagoMode.value"
+                  class="rounded border border-neutral-600 bg-neutral-800 px-2 py-2" @change="($event.target as HTMLSelectElement).blur()">
+                  <option v-if="!currentSize" :value="0">{{ rows }}×{{ cols }}</option>
+                  <option v-for="size in gridSizes" :key="size" :value="size">{{ size }}×{{ size }}</option>
+                </select>
+                <button type="button" class="btn-primary grow" @click="nextPuzzle">{{ $t('controls.nextPuzzle') }}</button>
+                <button type="button" class="btn-secondary" @click="solvedHidden = true">Hide</button>
+              </div>
             </div>
           </div>
 
@@ -1971,10 +2025,8 @@
                   :player="player"
                   :solution="solution"
                   :show-mistakes="effectiveShowMistakes || checkPulse"
-                  :auto-x="effectiveAutoX"
+                  :is-auto-x="isAutoX"
                   :grey-completed-hints="effectiveGreyHints"
-                  :is-row-clue-complete="isRowClueComplete"
-                  :is-col-clue-complete="isColClueComplete"
                   :show-debug-grid="showDebugGrid"
                   :drag-painting="effectiveDragPainting"
                   :is-row-hint-revealed="items.isRowHintRevealed"
@@ -1982,10 +2034,10 @@
                   :mobile-cell-mode="mobileCellMode"
                   :counted="counted"
                   :navigation="navigation"
-                  :cursor-row="isMobile || cursorActive ? cursorR : -1"
-                  :cursor-col="isMobile || cursorActive ? cursorC : -1"
+                  :cursor-row="!solved && (touchControls || cursorActive) ? cursorR : -1"
+                  :cursor-col="!solved && (touchControls || cursorActive) ? cursorC : -1"
                   :style="boardColors.style"
-                  :highlight-lines="highlightLines"
+                  :highlight-lines="highlightLines && !solved"
                   :available-width="width"
                   :available-height="height"
                   :disabled="gameOver && !solved"
@@ -2066,8 +2118,31 @@
               </div>
             </div>
           </div>
+          <div v-if="!solvedHidden" class="puzzle-prompts order-last shrink-0 mt-2 flex flex-wrap justify-end items-center gap-x-3 gap-y-1 text-xs text-neutral-300">
+            <template v-if="solved && !touchControls">
+              <span v-if="!items.archipelagoMode.value"><kbd>← →</kbd> Size</span>
+              <span><kbd>{{ usingPad ? 'A' : 'Enter' }}</kbd> Next Puzzle</span>
+              <span><kbd>{{ usingPad ? 'B' : 'H' }}</kbd> Hide</span>
+            </template>
+            <span v-else-if="gameOver && !touchControls"><kbd>{{ usingPad ? 'A' : 'Enter' }}</kbd> New Puzzle</span>
+            <template v-else-if="usingPad">
+              <span><kbd>D-pad / Stick</kbd> Move</span><span><kbd>A</kbd> Fill</span><span><kbd>B</kbd> Cross</span>
+              <span><kbd>{{ switchPad ? 'X' : 'Y' }}</kbd> Mark</span><span><kbd>{{ switchPad ? 'Y' : 'X' }}</kbd> Erase</span>
+              <span :class="{ 'text-sky-400': navigation }"><kbd>{{ switchPad ? 'L' : 'LB' }}</kbd> Navigation</span>
+              <span><kbd>{{ switchPad ? 'R' : 'RB' }}</kbd> Count</span><span><kbd>Triggers</kbd> Undo / Redo</span><span><kbd>Menu</kbd> Pause</span>
+            </template>
+            <template v-else-if="!touchControls">
+              <span><kbd>WASD / ↑↓←→</kbd> Move</span>
+              <span><kbd>C / Enter / Left Click</kbd> Fill</span>
+              <span><kbd>F / ] / Right Click</kbd> Cross</span>
+              <span><kbd>R / [ / Middle Click</kbd> Mark</span>
+              <span><kbd>Shift + Click</kbd> Erase</span><span :class="{ 'text-sky-400': navigation }"><kbd>Q</kbd> Navigation</span>
+              <span><kbd>E / C + Mouse</kbd> Count</span><span><kbd>1 / Shift + 1</kbd> Undo / Redo</span><span><kbd>Esc</kbd> Pause</span>
+            </template>
+            <button type="button" class="font-semibold text-cyan-300" @click="panel = 'help'"><kbd v-if="!touchControls">{{ usingPad ? 'Right Stick Click' : 'F1' }}</kbd> Help</button>
+          </div>
           <!-- Mobile touch controls: directional pad + mode + power-up (below the grid) -->
-          <div class="lg:hidden shrink-0 mt-2 flex flex-col items-center gap-3 select-none">
+          <div v-if="touchControls && !solved" class="lg:hidden shrink-0 mt-2 flex flex-col items-center gap-3 select-none">
             <div class="flex items-center justify-center gap-6">
             <!-- Directional pad: arrows move the cursor (wraps around edges) -->
             <div class="grid grid-cols-3 grid-rows-3 gap-1" style="width: 150px; height: 150px">
@@ -2400,7 +2475,7 @@
                 <h3 class="section-heading">{{ $t('settings.appearance') }}</h3>
                 <div class="bg-neutral-800/30 rounded-sm p-4 flex flex-row gap-3 items-start">
                   <LanguageSwitcher />
-                  <ThemePicker />
+                  <ThemePicker @select="boardColors.preset = 'Theme'" />
                 </div>
                 <BoardColors v-model="highlightLines" :board="boardColors" />
               </section>
@@ -3091,12 +3166,6 @@
               <span class="status-dot" :class="statusMeta.dot"></span>
               <span class="text-neutral-400 font-medium">{{ hintMode ? 'Hint Mode' : $t('tabs.archipelago') }}</span>
               <span :class="statusMeta.text" class="font-semibold">{{ hintConnected ? hints.wallet.points + ' pts' : statusMeta.label }}</span>
-            </div>
-            <div class="text-xs text-white/70 hidden lg:block">
-              <span v-if="counted.size" class="text-cyan-300 font-semibold">{{ counted.size }} cells</span>
-              <span v-else>Hold E + arrows or C + mouse to count</span>
-              <button class="ml-3 underline" @click="panel = 'help'">F1 Controls</button>
-
             </div>
             <div>
               <button

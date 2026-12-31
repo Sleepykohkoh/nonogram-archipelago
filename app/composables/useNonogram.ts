@@ -6,7 +6,6 @@ import {
   clueNumbers,
   computeColClues,
   computeRowClues,
-  completedClues,
   isSolved,
   makeGrid,
   randomSolution,
@@ -38,19 +37,6 @@ export function useNonogram(forceUniqueSolution: Ref<boolean>) {
   const colClueNumbers = computed(() => colClues.value.map(clueNumbers));
 
   const solved = computed(() => isSolved(player.value, solution.value));
-
-  const doneRows = computed(() => rowClueNumbers.value.map((clues, r) =>
-    completedClues(clues, player.value[r] ?? [])));
-  const doneCols = computed(() => colClueNumbers.value.map((clues, c) =>
-    completedClues(clues, player.value.map(row => row[c] ?? 'empty'))));
-
-  function isRowClueComplete(r: number, i: number) {
-    return doneRows.value[r]?.[i] ?? false;
-  }
-
-  function isColClueComplete(c: number, i: number) {
-    return doneCols.value[c]?.[i] ?? false;
-  }
 
   function newRandom(r = rows.value, c = cols.value) {
     // Clamp to minimum 5x5
@@ -122,8 +108,6 @@ export function useNonogram(forceUniqueSolution: Ref<boolean>) {
     rowClueNumbers,
     colClueNumbers,
     solved,
-    isRowClueComplete,
-    isColClueComplete,
     newRandom,
     clearPlayer,
     autoSolve,
