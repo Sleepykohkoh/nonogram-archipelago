@@ -714,7 +714,6 @@ export function useArchipelago() {
     disconnect,
     saveGridState,
     loadGridState,
-    slotIdentity: () => JSON.stringify([client.room.seedName, client.players.self.team, client.players.self.slot]),
     checkLocation,
     checkLocations,
     scoutChecks,

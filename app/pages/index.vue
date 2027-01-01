@@ -20,7 +20,6 @@
   const hintMode = ref(sessionStorage.getItem('nonogram_hint_mode') === 'true');
   const offlineMode = usePersistentRef('ap_offlineMode', false);
   const rememberPassword = ref(false);
-  let restoringSlot = '';
   const normalUnique = useConfigRef('unique_solution', false, 'nonogram_nonogram_unique_solution');
   const hintUnique = useConfigRef('hint_unique_solution', true, 'nonogram_hint_unique_solution');
   const forceUniqueSolution = computed({
@@ -71,7 +70,6 @@
     items,
     loadGridState,
     saveGridState,
-    slotIdentity,
     say,
   } = useArchipelago();
 
@@ -151,12 +149,9 @@
     } else {
       await checkVersion();
       await connect();
-      if (status.value !== 'connected') restoringSlot = '';
     }
     if (connection.value === 'connected' && (!password.value || rememberPassword.value)) {
-      sessionStorage.setItem(resumeKey, JSON.stringify({
-        ...target, identity: target.hint ? '' : slotIdentity(),
-      }));
+      sessionStorage.setItem(resumeKey, JSON.stringify(target));
     }
   }
 
@@ -166,8 +161,8 @@
   }, { flush: 'sync' });
 
   function disconnectSession() {
+    flushGridSave();
     sessionStorage.removeItem(resumeKey);
-    restoringSlot = '';
     if (hintMode.value) hints.disconnect();
     else disconnect();
     password.value = '';
@@ -184,7 +179,6 @@
       slot: string;
       hint: boolean;
       password: string;
-      identity: string;
     };
     try {
       target = JSON.parse(saved);
@@ -199,7 +193,6 @@
     slot.value = target.slot;
     password.value = target.password;
     rememberPassword.value = !!target.password;
-    restoringSlot = restored ? target.identity : '';
     void handleConnect();
   });
 
@@ -1721,11 +1714,27 @@
   }
 
   // Persist the current grid to the server (debounced) whenever it changes while connected.
+  // Flush any pending save on pagehide/disconnect so reloads never drop the final edit while
+  // keeping the server authoritative across devices.
   let gridSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  function flushGridSave() {
+    if (!gridSaveTimer) return;
+    clearTimeout(gridSaveTimer);
+    gridSaveTimer = null;
+    if (status.value === 'connected') saveGridState(buildGridBlob());
+  }
   watch([player, solution], () => {
     if (status.value !== 'connected') return;
     if (gridSaveTimer) clearTimeout(gridSaveTimer);
-    gridSaveTimer = setTimeout(() => { saveGridState(buildGridBlob()); }, 800);
+    gridSaveTimer = setTimeout(() => {
+      gridSaveTimer = null;
+      saveGridState(buildGridBlob());
+    }, 800);
+  });
+  onMounted(() => window.addEventListener('pagehide', flushGridSave));
+  onBeforeUnmount(() => {
+    window.removeEventListener('pagehide', flushGridSave);
+    flushGridSave();
   });
 
   // When Archipelago mode is enabled, generate a new puzzle so user doesn't see the hints
@@ -1746,18 +1755,11 @@
     void refreshShopScout();
     // Restore the last-played grid for this slot from the server (cross-device); falls back to a
     // fresh puzzle when there is no saved grid or its size no longer matches currentDifficulty.
-    if (items.archipelagoMode.value && restoringSlot === slotIdentity() &&
-        rows.value === items.currentDifficulty.value && cols.value === rows.value) {
-      // The last edit may still have been inside the server's 800ms debounce.
-      recomputeCompletedLines();
-      snapshotChecksBaseline();
-      saveGridState(buildGridBlob());
-    } else if (items.archipelagoMode.value) {
+    if (items.archipelagoMode.value) {
       void setupGridOnConnect();
     } else {
       snapshotChecksBaseline();
     }
-    restoringSlot = '';
   });
 
   // Debug functions
